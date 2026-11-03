@@ -52,6 +52,10 @@ public class AipInterviewDialogue extends BaseEntity
     @Excel(name = "单点打分")
     private BigDecimal turnScore;
 
+    /** 本轮语音特征摘要(语速/停顿/语气词/情绪,文字回答为空) */
+    @Excel(name = "语音特征")
+    private String voiceFeatures;
+
     @Override
     public String toString() {
         return new ToStringBuilder(this,ToStringStyle.MULTI_LINE_STYLE)

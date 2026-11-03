@@ -2,6 +2,7 @@ package com.ruoyi.aip.mapper;
 
 import java.util.List;
 import com.ruoyi.aip.domain.AipInterviewReport;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 综合评估报告Mapper接口
@@ -42,6 +43,15 @@ public interface AipInterviewReportMapper
      * @return 报告集合
      */
     public List<AipInterviewReport> selectMyReportList(Long userId);
+
+    /**
+     * 删除某会话除指定ID外的旧报告(重新生成时覆盖,只保留最新一份)
+     *
+     * @param sessionId 会话ID
+     * @param keepId    保留的报告ID
+     * @return 删除条数
+     */
+    public int deleteOtherReports(@Param("sessionId") Long sessionId, @Param("keepId") Long keepId);
 
     /**
      * 新增综合评估报告

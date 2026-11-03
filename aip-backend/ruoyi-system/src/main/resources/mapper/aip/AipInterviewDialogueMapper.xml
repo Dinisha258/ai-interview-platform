@@ -13,11 +13,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="userContent"    column="user_content"    />
         <result property="audioUrl"    column="audio_url"    />
         <result property="turnScore"    column="turn_score"    />
+        <result property="voiceFeatures"    column="voice_features"    />
         <result property="createTime"    column="create_time"    />
     </resultMap>
 
     <sql id="selectAipInterviewDialogueVo">
-        select id, session_id, round_num, is_follow_up, ai_content, user_content, audio_url, turn_score, create_time from aip_interview_dialogue
+        select id, session_id, round_num, is_follow_up, ai_content, user_content, audio_url, turn_score, voice_features, create_time from aip_interview_dialogue
     </sql>
 
     <select id="selectAipInterviewDialogueList" parameterType="AipInterviewDialogue" resultMap="AipInterviewDialogueResult">
@@ -49,6 +50,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="userContent != null">user_content,</if>
             <if test="audioUrl != null">audio_url,</if>
             <if test="turnScore != null">turn_score,</if>
+            <if test="voiceFeatures != null">voice_features,</if>
             <if test="createTime != null">create_time,</if>
          </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
@@ -59,6 +61,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="userContent != null">#{userContent},</if>
             <if test="audioUrl != null">#{audioUrl},</if>
             <if test="turnScore != null">#{turnScore},</if>
+            <if test="voiceFeatures != null">#{voiceFeatures},</if>
             <if test="createTime != null">#{createTime},</if>
          </trim>
     </insert>

@@ -93,6 +93,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from aip_interview_report where id = #{id}
     </delete>
 
+    <!-- 重新生成报告时清理旧报告,只保留最新一份 -->
+    <delete id="deleteOtherReports">
+        delete from aip_interview_report where session_id = #{sessionId} and id != #{keepId}
+    </delete>
+
     <delete id="deleteAipInterviewReportByIds" parameterType="String">
         delete from aip_interview_report where id in
         <foreach item="id" collection="array" open="(" separator="," close=")">

@@ -18,6 +18,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.aip.domain.AipInterviewReport;
 import com.ruoyi.aip.service.IAipInterviewReportService;
+import com.ruoyi.aip.service.IAipInterviewSessionService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.common.core.page.TableDataInfo;
 
@@ -33,6 +34,21 @@ public class AipInterviewReportController extends BaseController
 {
     @Autowired
     private IAipInterviewReportService aipInterviewReportService;
+
+    @Autowired
+    private IAipInterviewSessionService aipInterviewSessionService;
+
+    /**
+     * 重新生成某场面试的评估报告(覆盖旧报告;生成失败时原报告保留)
+     * 仅企业端可用(候选人访问会被权限守卫拦截,防止刷分)
+     */
+    @Log(title = "综合评估报告", businessType = BusinessType.UPDATE)
+    @PostMapping("/regenerate/{sessionId}")
+    public AjaxResult regenerate(@PathVariable("sessionId") Long sessionId)
+    {
+        aipInterviewSessionService.regenerateReport(sessionId);
+        return success("报告已重新生成");
+    }
 
     /**
      * 查询综合评估报告列表
