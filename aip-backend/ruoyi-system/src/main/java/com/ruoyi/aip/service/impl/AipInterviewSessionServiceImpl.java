@@ -201,8 +201,9 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         // 2. 更新 Redis，记录学生这轮的话
         String cacheKey = redisCtxPrefix + sessionId;
         List<AgentChatReqDTO.ChatMessageDTO> historyList = redisCache.getCacheList(cacheKey);
-        if (historyList == null) {
-            historyList = new java.util.ArrayList<>();
+        if (historyList == null || historyList.isEmpty()) {
+            // Redis上下文已过期(如隔夜恢复会话),从数据库对话记录重建AI记忆,避免失忆
+            historyList = rebuildHistoryFromDb(sessionId);
         }
 
         // 文本优先；纯语音时由 Agent 端做 ASR，此处记录占位
@@ -298,15 +299,16 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
     /**
      * 生成面试评估报告:
      * 1. 查整场对话记录 → 2. 调 Agent 报告接口 → 3. 报告落库 + 回填会话总分
+     * @return 新报告ID;无对话记录跳过时返回null;Agent调用失败时抛异常(旧报告不受影响)
      */
-    private void generateReport(Long sessionId, AipInterviewSession session) {
+    private Long generateReport(Long sessionId, AipInterviewSession session) {
         // 1. 查整场对话记录(按轮次排序)
         AipInterviewDialogue query = new AipInterviewDialogue();
         query.setSessionId(sessionId);
         List<AipInterviewDialogue> dialogues = dialogueMapper.selectAipInterviewDialogueList(query);
         if (dialogues == null || dialogues.isEmpty()) {
             log.info("面试会话{}无对话记录,跳过报告生成", sessionId);
-            return;
+            return null;
         }
 
         // 查岗位名(岗位可能已被删除,做个兜底)
@@ -371,6 +373,58 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         aipInterviewSessionMapper.updateAipInterviewSession(scoreUpdate);
 
         log.info("面试会话{}评估报告生成成功,总分: {}", sessionId, reportResp.getTotalScore());
+        return report.getId();
+    }
+
+    /**
+     * 重新生成某会话的评估报告(报告管理页"重新生成"按钮):
+     * 先生成新报告,成功后才删旧报告并覆盖总分——LLM失败时原报告原分数完好保留。
+     */
+    @Override
+    public void regenerateReport(Long sessionId) {
+        AipInterviewSession session = aipInterviewSessionMapper.selectAipInterviewSessionById(sessionId);
+        if (session == null) {
+            throw new ServiceException("会话不存在");
+        }
+        Long newReportId;
+        try {
+            newReportId = generateReport(sessionId, session);
+        } catch (Exception e) {
+            log.warn("会话{}重新生成报告失败: {}", sessionId, e.getMessage());
+            throw new ServiceException("报告生成失败,原报告已保留:" + e.getMessage());
+        }
+        if (newReportId == null) {
+            throw new ServiceException("该会话无对话记录,无法生成报告");
+        }
+        // 新报告已落库,清理该会话的旧报告(只保留最新一份)
+        reportMapper.deleteOtherReports(sessionId, newReportId);
+    }
+
+    /**
+     * Redis上下文丢失(过期/被清)时,从数据库对话记录重建AI记忆。
+     * 顺序:按轮次,每轮先user回答后AI回复,与Redis中的结构保持一致。
+     */
+    private List<AgentChatReqDTO.ChatMessageDTO> rebuildHistoryFromDb(Long sessionId) {
+        List<AgentChatReqDTO.ChatMessageDTO> history = new ArrayList<>();
+        AipInterviewDialogue query = new AipInterviewDialogue();
+        query.setSessionId(sessionId);
+        List<AipInterviewDialogue> dialogues = dialogueMapper.selectAipInterviewDialogueList(query);
+        if (dialogues == null || dialogues.isEmpty()) {
+            return history;
+        }
+        dialogues.sort(Comparator
+                .comparing(AipInterviewDialogue::getRoundNum, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(AipInterviewDialogue::getCreateTime, Comparator.nullsLast(Comparator.naturalOrder())));
+        for (AipInterviewDialogue d : dialogues) {
+            if (StringUtils.isNotEmpty(d.getUserContent())) {
+                history.add(new AgentChatReqDTO.ChatMessageDTO("user", d.getUserContent()));
+            }
+            if (StringUtils.isNotEmpty(d.getAiContent())) {
+                history.add(new AgentChatReqDTO.ChatMessageDTO("ai", d.getAiContent()));
+            }
+        }
+        log.info("会话{}的Redis上下文已过期,从数据库重建AI记忆{}条", sessionId, history.size());
+        return history;
     }
 
     /**

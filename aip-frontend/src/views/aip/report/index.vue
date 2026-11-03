@@ -43,6 +43,7 @@
       <el-table-column label="操作" align="center" width="200" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button size="mini" type="text" icon="el-icon-view" @click="handleView(scope.row)">查看详情</el-button>
+          <el-button size="mini" type="text" icon="el-icon-refresh" @click="handleRegenerate(scope.row)" v-hasPermi="['aip:report:regenerate']">重新生成</el-button>
           <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDelete(scope.row)" v-hasPermi="['aip:report:remove']">删除</el-button>
         </template>
       </el-table-column>
@@ -56,7 +57,7 @@
 </template>
 
 <script>
-import { listReport, delReport } from '@/api/aip/report'
+import { listReport, delReport, regenerateReport } from '@/api/aip/report'
 import ReportDetail from '@/components/ReportDetail/index.vue'
 
 export default {
@@ -112,6 +113,24 @@ export default {
     handleView(row) {
       this.currentReport = row
       this.showDetail = true
+    },
+    // 重新生成报告(覆盖当前报告;失败时原报告保留)
+    handleRegenerate(row) {
+      this.$confirm('将重新AI复盘该场面试并覆盖当前报告(约需10-30秒),确定重新生成吗?', '重新生成', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }).then(() => {
+        this.$modal.loading('AI正在复盘整场面试,请稍候...')
+        return regenerateReport(row.sessionId).then(() => {
+          this.$modal.closeLoading()
+          this.$modal.msgSuccess('报告已重新生成')
+          this.getList()
+        }).catch(() => {
+          // 失败提示由request.js统一弹出(后端会说明原因,原报告保留)
+          this.$modal.closeLoading()
+        })
+      }).catch(() => {})
     },
     // 删除按钮操作
     handleDelete(row) {

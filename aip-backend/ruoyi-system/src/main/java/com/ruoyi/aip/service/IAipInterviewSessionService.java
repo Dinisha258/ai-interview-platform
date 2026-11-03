@@ -82,4 +82,10 @@ public interface IAipInterviewSessionService
      * @param sessionId 会话ID
      */
     public void endInterview(Long sessionId);
+
+    /**
+     * 重新生成某会话的评估报告(覆盖旧报告;LLM失败时保留原报告)
+     * @param sessionId 会话ID
+     */
+    public void regenerateReport(Long sessionId);
 }

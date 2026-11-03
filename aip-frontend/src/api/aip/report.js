@@ -17,6 +17,15 @@ export function getReport(id) {
   })
 }
 
+// 重新生成某场面试的报告(覆盖旧报告;LLM耗时长,超时放宽)
+export function regenerateReport(sessionId) {
+  return request({
+    url: '/aip/manage/report/regenerate/' + sessionId,
+    method: 'post',
+    timeout: 120000
+  })
+}
+
 // 根据面试场次查询报告(面试结束后前端拉取展示用)
 export function getReportBySessionId(sessionId) {
   return request({
