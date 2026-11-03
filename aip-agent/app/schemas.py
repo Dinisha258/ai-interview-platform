@@ -5,6 +5,13 @@ class ChatMessage(BaseModel):
     role: str
     content: str
 
+class QuestionItem(BaseModel):
+    """岗位题库条目(后端从 aip_question 表查出后传过来)"""
+    type: Optional[str] = None       # 题目分类
+    difficulty: Optional[int] = None # 难度系数1-4
+    content: Optional[str] = None    # 题目内容
+    answer: Optional[str] = None     # 标准参考答案
+
 class AgentChatReq(BaseModel):
     sessionId: int
     currentInput: Optional[str] = None # 可选，语音模式下这个字段可能是空的
@@ -12,12 +19,15 @@ class AgentChatReq(BaseModel):
     positionName: str
     targetLevel: int
     history: List[ChatMessage] = []
+    questions: List[QuestionItem] = [] # 该岗位题库(出题与打分参考)
+    voiceFeatures: Optional[str] = None # 本轮语音特征(由Agent算出后填入,文字回答为空)
 
 class AgentChatResp(BaseModel):
     aiReply: str
     isFinished: bool
     turnScore: float
     ttsAudioBase64: str = ""  # 直接返给前端播放的音频流
+    voiceFeatures: str = ""   # 本轮语音特征摘要(Java端落库,供报告复盘)
 
 class AgentReportReq(BaseModel):
     """报告生成请求:整场面试结束后,Java端把全部对话记录打包发过来"""
@@ -25,6 +35,8 @@ class AgentReportReq(BaseModel):
     positionName: str
     targetLevel: int
     dialogues: List[ChatMessage] = []  # 整场对话 [{role, content}, ...]
+    questions: List[QuestionItem] = [] # 岗位题库(报告打分参考)
+    voiceFeatures: str = ""            # 整场语音特征聚合(各轮摘要拼接,可能为空)
 
 class AgentReportResp(BaseModel):
     """报告生成结果:Java端落库到 aip_interview_report 表"""

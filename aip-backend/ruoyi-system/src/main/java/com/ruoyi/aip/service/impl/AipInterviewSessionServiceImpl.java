@@ -7,6 +7,7 @@ import java.util.List;
 import com.ruoyi.aip.domain.AipInterviewDialogue;
 import com.ruoyi.aip.domain.AipInterviewReport;
 import com.ruoyi.aip.domain.AipPosition;
+import com.ruoyi.aip.domain.AipQuestion;
 import com.ruoyi.aip.domain.dto.AgentChatReqDTO;
 import com.ruoyi.aip.domain.dto.AgentChatRespDTO;
 import com.ruoyi.aip.domain.dto.AgentReportReqDTO;
@@ -16,6 +17,7 @@ import com.ruoyi.aip.domain.dto.StartInterviewDTO;
 import com.ruoyi.aip.mapper.AipInterviewDialogueMapper;
 import com.ruoyi.aip.mapper.AipInterviewReportMapper;
 import com.ruoyi.aip.mapper.AipPositionMapper;
+import com.ruoyi.aip.mapper.AipQuestionMapper;
 import com.ruoyi.common.core.redis.RedisCache;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
@@ -59,6 +61,9 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
 
     @Autowired
     private AipInterviewReportMapper reportMapper;
+
+    @Autowired
+    private AipQuestionMapper questionMapper;
 
     @Autowired
     @Qualifier("threadPoolTaskExecutor")
@@ -189,8 +194,9 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
             throw new ServiceException("会话不存在或已结束");
         }
 
-        // 查岗位名
-        String positionName = positionMapper.selectAipPositionById(session.getPositionId()).getName();
+        // 查岗位名(岗位可能已被删除,做兜底)
+        AipPosition position = positionMapper.selectAipPositionById(session.getPositionId());
+        String positionName = position != null ? position.getName() : "未知岗位";
 
         // 2. 更新 Redis，记录学生这轮的话
         String cacheKey = redisCtxPrefix + sessionId;
@@ -215,6 +221,8 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         agentReq.setTargetLevel(session.getTargetLevel());
         // 传给大模型最近的 8 条记录作为记忆
         agentReq.setHistory(historyList.size() > 8 ? historyList.subList(historyList.size() - 8, historyList.size()) : historyList);
+        // 传该岗位题库,让AI优先从题库选题、参考标准答案打分
+        agentReq.setQuestions(buildQuestionDTOs(session.getPositionId()));
 
         // 4. 调用 Python 微服务
         RestTemplate restTemplate = new RestTemplate();
@@ -249,6 +257,7 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
             dialogueLog.setAudioUrl(chatDTO.getAudioUrl());
             dialogueLog.setAiContent(agentResp.getAiReply());
             dialogueLog.setTurnScore(new java.math.BigDecimal(agentResp.getTurnScore() != null ? agentResp.getTurnScore() : 0));
+            dialogueLog.setVoiceFeatures(agentResp.getVoiceFeatures());
             dialogueLog.setCreateTime(DateUtils.getNowDate());
 
             dialogueMapper.insertAipInterviewDialogue(dialogueLog);
@@ -322,6 +331,19 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         reportReq.setPositionName(positionName);
         reportReq.setTargetLevel(session.getTargetLevel());
         reportReq.setDialogues(messages);
+        // 岗位题库一并传入,报告打分时可对照标准答案
+        reportReq.setQuestions(buildQuestionDTOs(session.getPositionId()));
+        // 聚合各轮语音特征(表达状态维度打分依据)
+        StringBuilder voiceFeatures = new StringBuilder();
+        for (AipInterviewDialogue d : dialogues) {
+            if (StringUtils.isNotEmpty(d.getVoiceFeatures())) {
+                if (voiceFeatures.length() > 0) {
+                    voiceFeatures.append(" / ");
+                }
+                voiceFeatures.append("第").append(d.getRoundNum()).append("轮:").append(d.getVoiceFeatures());
+            }
+        }
+        reportReq.setVoiceFeatures(voiceFeatures.toString());
 
         // 3. 调用 Python Agent 的报告接口(配置里的 /chat 换成 /report)
         String reportUrl = agentUrl.replace("/chat", "/report");
@@ -349,5 +371,24 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         aipInterviewSessionMapper.updateAipInterviewSession(scoreUpdate);
 
         log.info("面试会话{}评估报告生成成功,总分: {}", sessionId, reportResp.getTotalScore());
+    }
+
+    /**
+     * 查岗位题库并转成DTO(最多20题,供Agent选题出题与打分参考)
+     */
+    private List<AgentChatReqDTO.QuestionDTO> buildQuestionDTOs(Long positionId) {
+        List<AgentChatReqDTO.QuestionDTO> result = new ArrayList<>();
+        AipQuestion query = new AipQuestion();
+        query.setPositionId(positionId);
+        List<AipQuestion> questions = questionMapper.selectAipQuestionList(query);
+        if (questions == null || questions.isEmpty()) {
+            return result;
+        }
+        int limit = Math.min(questions.size(), 20);
+        for (int i = 0; i < limit; i++) {
+            AipQuestion q = questions.get(i);
+            result.add(new AgentChatReqDTO.QuestionDTO(q.getType(), q.getDifficulty(), q.getContent(), q.getAnswer()));
+        }
+        return result;
     }
 }

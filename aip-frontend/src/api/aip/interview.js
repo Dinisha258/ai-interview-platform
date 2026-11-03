@@ -36,6 +36,14 @@ export function listMySessions() {
   })
 }
 
+// 面试端拉取可选岗位(仅启用,给新面试弹窗下拉用;候选人无权访问管理端)
+export function listPositionOptions() {
+  return request({
+    url: '/api/control/positions',
+    method: 'get'
+  })
+}
+
 // 获取指定会话的对话记录
 export function getDialogues(sessionId) {
   return request({

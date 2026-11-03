@@ -14,6 +14,7 @@ public class AgentChatReqDTO {
     private String positionName;     // 岗位名
     private Integer targetLevel;     // 难度等级
     private List<ChatMessageDTO> history; // Redis 历史记录
+    private List<QuestionDTO> questions; // 该岗位题库(出题与打分参考)
 
     @Data
     @AllArgsConstructor
@@ -21,5 +22,15 @@ public class AgentChatReqDTO {
     public static class ChatMessageDTO {
         private String role;
         private String content;
+    }
+
+    @Data
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class QuestionDTO {
+        private String type;      // 题目分类
+        private Long difficulty;  // 难度系数
+        private String content;   // 题目内容
+        private String answer;    // 标准参考答案
     }
 }

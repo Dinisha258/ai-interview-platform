@@ -4,10 +4,13 @@ import java.util.List;
 
 import com.ruoyi.aip.domain.AipInterviewDialogue;
 import com.ruoyi.aip.domain.AipInterviewSession;
+import com.ruoyi.aip.domain.AipPosition;
 import com.ruoyi.aip.domain.dto.AgentChatRespDTO;
 import com.ruoyi.aip.domain.dto.InterviewChatDTO;
 import com.ruoyi.aip.service.IAipInterviewDialogueService;
+import com.ruoyi.aip.service.IAipInterviewReportService;
 import com.ruoyi.aip.service.IAipInterviewSessionService;
+import com.ruoyi.aip.service.IAipPositionService;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -25,6 +28,12 @@ public class AipInterviewController extends BaseController {
 
     @Autowired
     private IAipInterviewDialogueService iAipInterviewDialogueService;
+
+    @Autowired
+    private IAipInterviewReportService iAipInterviewReportService;
+
+    @Autowired
+    private IAipPositionService iAipPositionService;
 
     /**
      * 开始/创建面试会话
@@ -75,5 +84,32 @@ public class AipInterviewController extends BaseController {
         query.setSessionId(sessionId);
         List<AipInterviewDialogue> list = iAipInterviewDialogueService.selectAipInterviewDialogueList(query);
         return AjaxResult.success(list);
+    }
+
+    /**
+     * 获取当前候选人自己的全部面试报告(面试端"我的报告")
+     */
+    @GetMapping("/myReports")
+    public AjaxResult myReports() {
+        Long userId = SecurityUtils.getUserId();
+        return AjaxResult.success(iAipInterviewReportService.selectMyReportList(userId));
+    }
+
+    /**
+     * 面试端拉取可选岗位(仅启用中的,给"新面试"弹窗下拉用;候选人无权访问管理端接口)
+     */
+    @GetMapping("/positions")
+    public AjaxResult positions() {
+        AipPosition query = new AipPosition();
+        java.util.List<AipPosition> all = iAipPositionService.selectAipPositionList(query);
+        java.util.List<AipPosition> active = new java.util.ArrayList<>();
+        if (all != null) {
+            for (AipPosition p : all) {
+                if (p.getStatus() == null || p.getStatus() == 0) {
+                    active.add(p);
+                }
+            }
+        }
+        return AjaxResult.success(active);
     }
 }
