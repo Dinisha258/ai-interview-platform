@@ -25,6 +25,14 @@ export function getReportBySessionId(sessionId) {
   })
 }
 
+// 查询当前候选人自己的全部报告(面试端"我的报告")
+export function listMyReports() {
+  return request({
+    url: '/api/control/myReports',
+    method: 'get'
+  })
+}
+
 // 新增综合评估报告
 export function addReport(data) {
   return request({

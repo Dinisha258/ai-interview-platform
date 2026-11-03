@@ -49,6 +49,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         limit 1
     </select>
 
+    <!-- 查询某候选人自己的全部报告(面试端"我的报告"用) -->
+    <select id="selectMyReportList" parameterType="Long" resultMap="AipInterviewReportResult">
+        <include refid="selectAipInterviewReportVo"/>
+        where s.user_id = #{userId}
+        order by r.create_time desc
+    </select>
+
     <insert id="insertAipInterviewReport" parameterType="AipInterviewReport" useGeneratedKeys="true" keyProperty="id">
         insert into aip_interview_report
         <trim prefix="(" suffix=")" suffixOverrides=",">

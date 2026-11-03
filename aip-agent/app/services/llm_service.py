@@ -16,12 +16,32 @@ client = AsyncOpenAI(
 
 LEVEL_MAP = {1: "实习生", 2: "初级", 3: "中级", 4: "高级"}
 
+
+def build_question_bank(questions) -> str:
+    """把题库列表渲染成提示词里的文本块;空题库返回引导语"""
+    if not questions:
+        return "（该岗位暂无题库，请根据岗位与级别自行设计题目）"
+    lines = []
+    for i, q in enumerate(questions, 1):
+        qtype = q.type or "通用"
+        diff = q.difficulty if q.difficulty is not None else "-"
+        content = (q.content or "").strip() or "（题目内容为空）"
+        answer = (q.answer or "").strip().replace("\n", " ")
+        if len(answer) > 300:
+            answer = answer[:300] + "..."
+        lines.append(f"{i}. 【{qtype}｜难度{diff}】{content}\n   参考答案: {answer or '无'}")
+    return "\n".join(lines)
+
+
 async def generate_interview_reply(req: AgentChatReq) -> AgentChatResp:
-    # 1. 组装 System Prompt
+    # 1. 组装 System Prompt(含岗位题库+本轮语音特征)
     level_name = LEVEL_MAP.get(req.targetLevel, "未知")
+    voice_features = (req.voiceFeatures or "").strip() or "（本轮为文字回答，无语音特征）"
     system_content = INTERVIEWER_SYSTEM_PROMPT.format(
         position_name=req.positionName,
-        level_name=level_name
+        level_name=level_name,
+        question_bank=build_question_bank(req.questions),
+        voice_features=voice_features
     )
 
     messages = [{"role": "system", "content": system_content}]
@@ -66,11 +86,14 @@ async def generate_interview_reply(req: AgentChatReq) -> AgentChatResp:
 
 async def generate_interview_report(req: AgentReportReq) -> AgentReportResp:
     """整场面试结束后,把全部对话记录喂给 DeepSeek 做复盘,生成结构化评估报告"""
-    # 1. 组装报告专用 System Prompt
+    # 1. 组装报告专用 System Prompt(含岗位题库作评分参考+整场语音特征)
     level_name = LEVEL_MAP.get(req.targetLevel, "未知")
+    voice_features = (req.voiceFeatures or "").strip() or "（本场面试无语音数据）"
     system_content = REPORT_SYSTEM_PROMPT.format(
         position_name=req.positionName,
-        level_name=level_name
+        level_name=level_name,
+        question_bank=build_question_bank(req.questions),
+        voice_features=voice_features
     )
 
     messages = [{"role": "system", "content": system_content}]

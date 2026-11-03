@@ -17,6 +17,12 @@
 
     <dependencies>
 
+        <!-- Spring WebMVC(拦截器/注册器需要,与framework保持一致)-->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
         <!-- 通用工具-->
         <dependency>
             <groupId>com.ruoyi</groupId>

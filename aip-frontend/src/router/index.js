@@ -62,17 +62,10 @@ export const constantRoutes = [
     hidden: true
   },
   {
+    // 原RuoYi默认首页仪表盘已移除,登录后根路径直接进在线面试
     path: '',
     component: Layout,
-    redirect: 'index',
-    children: [
-      {
-        path: 'index',
-        component: () => import('@/views/index'),
-        name: 'Index',
-        meta: { title: '首页', icon: 'dashboard', affix: true }
-      }
-    ]
+    redirect: '/aip/chat'
   },
   {
     path: '/lock',

@@ -41,7 +41,14 @@ router.beforeEach((to, from, next) => {
           store.dispatch('GenerateRoutes').then(accessRoutes => {
             // 根据roles权限生成可访问的路由表
             router.addRoutes(accessRoutes) // 动态添加可访问路由表
-            next({ ...to, replace: true }) // hack方法 确保addRoutes已完成
+            // 候选人账号:登录后默认进入面试端(在线面试)
+            const roles = store.getters.roles
+            const isCandidateOnly = roles.includes('candidate') && !roles.includes('admin')
+            if (isCandidateOnly && (to.path === '/' || to.path === '/index')) {
+              next({ path: '/aip/chat', replace: true })
+            } else {
+              next({ ...to, replace: true }) // hack方法 确保addRoutes已完成
+            }
           })
         }).catch(err => {
             store.dispatch('LogOut').then(() => {

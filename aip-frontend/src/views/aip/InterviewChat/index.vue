@@ -78,7 +78,7 @@
       <el-form :model="newForm" label-width="80px">
         <el-form-item label="面试岗位">
           <el-select v-model="newForm.positionId" placeholder="请选择岗位" style="width: 100%">
-            <el-option v-for="p in positionOptions" :key="p.id" :label="p.positionName" :value="p.id"></el-option>
+            <el-option v-for="p in positionOptions" :key="p.id" :label="p.name" :value="p.id"></el-option>
           </el-select>
         </el-form-item>
         <el-form-item label="目标等级">
@@ -102,9 +102,8 @@
 </template>
 
 <script>
-import { startInterview, interviewChat, endInterview, listMySessions, getDialogues, uploadAudio } from "@/api/aip/interview";
-import { getReportBySessionId } from "@/api/aip/report";
-import { listPosition } from "@/api/aip/position";
+import { startInterview, interviewChat, endInterview, listMySessions, getDialogues, uploadAudio, listPositionOptions } from "@/api/aip/interview";
+import { listMyReports } from "@/api/aip/report";
 import ReportDetail from "@/components/ReportDetail/index.vue";
 
 export default {
@@ -174,8 +173,8 @@ export default {
       this.newForm = { positionId: null, targetLevel: null };
       this.showNewDialog = true;
       try {
-        const res = await listPosition();
-        this.positionOptions = res.rows || [];
+        const res = await listPositionOptions();
+        this.positionOptions = res.data || res.rows || [];
       } catch (e) {
         this.$message.error("加载岗位列表失败");
       }
@@ -334,8 +333,9 @@ export default {
       this.scrollToBottom();
 
       try {
-        // 上传音频到 MinIO
-        const audioFile = new File([audioBlob], 'recording_' + Date.now() + '.webm', { type: 'audio/webm' });
+        // 录音是webm格式,先转成ASR要求的24kHz单声道WAV再上传
+        const wavBlob = await this.blobToWav24k(audioBlob);
+        const audioFile = new File([wavBlob], 'recording_' + Date.now() + '.wav', { type: 'audio/wav' });
         const uploadRes = await uploadAudio(audioFile);
         const audioUrl = uploadRes.url;
 
@@ -346,6 +346,51 @@ export default {
         // 移除语音消息占位
         this.messageList.pop();
       }
+    },
+
+    // 录音blob(webm/opus) → 24kHz单声道16bit WAV
+    async blobToWav24k(blob) {
+      const arrayBuf = await blob.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      let decoded;
+      try {
+        decoded = await audioCtx.decodeAudioData(arrayBuf);
+      } finally {
+        if (audioCtx.close) audioCtx.close();
+      }
+      const targetRate = 24000;
+      const length = Math.ceil(decoded.duration * targetRate);
+      const offline = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, length, targetRate);
+      const source = offline.createBufferSource();
+      source.buffer = decoded;
+      source.connect(offline.destination);
+      source.start(0);
+      const rendered = await offline.startRendering();
+      const pcm = rendered.getChannelData(0);
+
+      const dataSize = pcm.length * 2;
+      const buf = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buf);
+      const writeStr = (p, s) => { for (let i = 0; i < s.length; i++) view.setUint8(p + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);        // fmt块大小
+      view.setUint16(20, 1, true);         // PCM格式
+      view.setUint16(22, 1, true);         // 单声道
+      view.setUint32(24, targetRate, true); // 采样率
+      view.setUint32(28, targetRate * 2, true); // 字节率
+      view.setUint16(32, 2, true);         // 块对齐
+      view.setUint16(34, 16, true);        // 位深
+      writeStr(36, 'data');
+      view.setUint32(40, dataSize, true);
+      let offset = 44;
+      for (let i = 0; i < pcm.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, pcm[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Blob([buf], { type: 'audio/wav' });
     },
 
     // 统一发送到 Agent
@@ -445,12 +490,14 @@ export default {
       }
     },
 
-    // 获取报告(生成失败时给出友好提示,不影响面试已结束的状态)
+    // 获取报告(走"我的报告"接口取本人本场报告;生成失败时给出友好提示)
     async fetchAndShowReport() {
       try {
-        const res = await getReportBySessionId(this.activeSessionId);
-        if (res.data) {
-          this.reportData = res.data;
+        const res = await listMyReports();
+        const reports = res.data || [];
+        const mine = reports.find(r => r.sessionId === this.activeSessionId);
+        if (mine) {
+          this.reportData = mine;
           this.showReportDialog = true;
         } else {
           this.$message.warning("面试已结束，但报告生成失败，稍后可在报告管理中查看");

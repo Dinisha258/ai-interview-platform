@@ -57,6 +57,18 @@ public class AipInterviewReportServiceImpl implements IAipInterviewReportService
     }
 
     /**
+     * 查询某候选人自己的全部报告(面试端"我的报告"用)
+     *
+     * @param userId 候选人用户ID
+     * @return 报告集合
+     */
+    @Override
+    public List<AipInterviewReport> selectMyReportList(Long userId)
+    {
+        return aipInterviewReportMapper.selectMyReportList(userId);
+    }
+
+    /**
      * 新增综合评估报告
      * 
      * @param aipInterviewReport 综合评估报告
