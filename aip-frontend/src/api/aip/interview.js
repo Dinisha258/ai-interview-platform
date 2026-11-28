@@ -10,21 +10,16 @@ export function startInterview(data) {
 }
 
 // 面试问答
-export function interviewChat(data) {
-  return request({
-    url: '/api/control/chat',
-    method: 'post',
-    data: data,
-    timeout: 60000
-  })
-}
+// 聊天接口为NDJSON流式(见 InterviewChat/index.vue 的 sendToAgent,用 fetch 逐行读),
+// 此处不再提供一次性axios封装。
 
 // 结束面试(后端会同步调大模型生成报告,耗时较长,超时放宽到120秒)
 export function endInterview(sessionId) {
   return request({
     url: '/api/control/end/' + sessionId,
     method: 'post',
-    timeout: 120000
+    // 后端结束接口已改异步(报告后台生成),秒回即可
+    timeout: 15000
   })
 }
 

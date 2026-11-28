@@ -18,9 +18,24 @@ class AgentChatReq(BaseModel):
     audioUrl: Optional[str] = None     # 接收 MinIO 的录音下载链接
     positionName: str
     targetLevel: int
+    positionId: Optional[int] = None   # 岗位ID(RAG按岗位检索知识库用)
     history: List[ChatMessage] = []
     questions: List[QuestionItem] = [] # 该岗位题库(出题与打分参考)
     voiceFeatures: Optional[str] = None # 本轮语音特征(由Agent算出后填入,文字回答为空)
+    knowledgeBase: Optional[str] = None # 检索到的知识库资料(Agent内部填充,Java不传)
+    stream: bool = False                # true=NDJSON流式返回(delta/done/tts/error事件)
+
+
+class IndexDocReq(BaseModel):
+    """文档向量化请求(知识库新增/编辑后由Java异步触发)"""
+    docId: int
+    positionId: Optional[int] = None
+    fileUrl: str
+
+
+class PurgeDocReq(BaseModel):
+    """清理文档分块(知识库删除文档时调用)"""
+    docId: int
 
 class AgentChatResp(BaseModel):
     aiReply: str

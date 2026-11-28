@@ -1,15 +1,21 @@
 package com.ruoyi.aip.service.impl;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.aip.domain.AipInterviewDialogue;
 import com.ruoyi.aip.domain.AipInterviewReport;
 import com.ruoyi.aip.domain.AipPosition;
 import com.ruoyi.aip.domain.AipQuestion;
 import com.ruoyi.aip.domain.dto.AgentChatReqDTO;
-import com.ruoyi.aip.domain.dto.AgentChatRespDTO;
 import com.ruoyi.aip.domain.dto.AgentReportReqDTO;
 import com.ruoyi.aip.domain.dto.AgentReportRespDTO;
 import com.ruoyi.aip.domain.dto.InterviewChatDTO;
@@ -28,6 +34,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
@@ -53,6 +60,17 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
     @Autowired
     private RedisCache redisCache;
 
+    /** 复用的HTTP客户端:原实现每轮聊天new一个RestTemplate且无超时,连接不复用、还可能永久挂起 */
+    private static final RestTemplate REST_TEMPLATE = createRestTemplate();
+
+    private static RestTemplate createRestTemplate() {
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory =
+                new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);      // 连Agent最多等5秒
+        factory.setReadTimeout(150000);       // LLM聊天/报告生成可能较慢,读超时放宽到150秒
+        return new RestTemplate(factory);
+    }
+
     @Autowired
     private AipInterviewDialogueMapper dialogueMapper;
 
@@ -72,8 +90,24 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
     @Value("${aip.agent.url}")
     private String agentUrl;
 
+    @Value("${aip.agent.token:}")
+    private String agentToken;
+
     @Value("${aip.redis.ctx-prefix}")
     private String redisCtxPrefix;
+
+    /**
+     * 组装带内部鉴权头的请求体:Agent端校验 X-Agent-Token,
+     * 防止他人直连Agent的8000端口绕过后端烧LLM额度
+     */
+    private <T> org.springframework.http.HttpEntity<T> buildAgentEntity(T body) {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        if (StringUtils.isNotEmpty(agentToken)) {
+            headers.set("X-Agent-Token", agentToken);
+        }
+        return new org.springframework.http.HttpEntity<>(body, headers);
+    }
 
     /**
      * 查询面试会话流水
@@ -182,90 +216,196 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
 
 
     /**
-     * 核心问答调度逻辑
+     * 聊天前置校验(同步):会话存在、进行中、归属当前用户。
+     * 失败抛ServiceException,走全局异常处理器返回普通JSON(此时流尚未开始)。
      */
     @Override
-    public AgentChatRespDTO processChat(InterviewChatDTO chatDTO) {
-        Long sessionId = chatDTO.getSessionId();
-
-        // 1. 查出会话元数据
+    public void assertChatable(Long sessionId) {
         AipInterviewSession session = aipInterviewSessionMapper.selectAipInterviewSessionById(sessionId);
         if (session == null || session.getStatus() != 0) {
             throw new ServiceException("会话不存在或已结束");
         }
+        // 归属校验:会话ID是自增的可被遍历,候选人只能操作自己的会话(防IDOR)
+        if (session.getUserId() == null || !session.getUserId().equals(SecurityUtils.getUserId())) {
+            throw new ServiceException("无权操作该面试会话");
+        }
+    }
 
-        // 查岗位名(岗位可能已被删除,做兜底)
+    /**
+     * 核心问答调度逻辑(流式):从Agent读NDJSON事件边收边转发给前端;
+     * 收到done事件立即闭环Redis+同步落库(保证前端拿到done触发end时报告不缺最后一轮)。
+     */
+    @Override
+    public void processChatStream(InterviewChatDTO chatDTO, OutputStream out) {
+        Long sessionId = chatDTO.getSessionId();
+
+        // 1. 查会话元数据(assertChatable刚校验过,这里再取岗位/等级)
+        AipInterviewSession session = aipInterviewSessionMapper.selectAipInterviewSessionById(sessionId);
+        if (session == null || session.getStatus() != 0) {
+            safeWrite(out, errorEvent("会话不存在或已结束"));
+            return;
+        }
         AipPosition position = positionMapper.selectAipPositionById(session.getPositionId());
         String positionName = position != null ? position.getName() : "未知岗位";
 
-        // 2. 更新 Redis，记录学生这轮的话
+        // 2. Redis历史:过期则从数据库重建,并追加本轮user消息(失败时回滚)
         String cacheKey = redisCtxPrefix + sessionId;
         List<AgentChatReqDTO.ChatMessageDTO> historyList = redisCache.getCacheList(cacheKey);
         if (historyList == null || historyList.isEmpty()) {
-            // Redis上下文已过期(如隔夜恢复会话),从数据库对话记录重建AI记忆,避免失忆
             historyList = rebuildHistoryFromDb(sessionId);
         }
-
-        // 文本优先；纯语音时由 Agent 端做 ASR，此处记录占位
         String userContent = chatDTO.getTextContent();
         if (StringUtils.isEmpty(userContent) && StringUtils.isNotEmpty(chatDTO.getAudioUrl())) {
             userContent = "(语音输入)";
         }
         historyList.add(new AgentChatReqDTO.ChatMessageDTO("user", userContent));
 
-        // 3. 组装给 FastAPI 的请求包
+        // 3. 组装给 FastAPI 的请求包(流式模式)
         AgentChatReqDTO agentReq = new AgentChatReqDTO();
         agentReq.setSessionId(sessionId);
         agentReq.setCurrentInput(chatDTO.getTextContent());
         agentReq.setAudioUrl(chatDTO.getAudioUrl());
         agentReq.setPositionName(positionName);
         agentReq.setTargetLevel(session.getTargetLevel());
+        agentReq.setPositionId(session.getPositionId());
+        agentReq.setStream(Boolean.TRUE);
         // 传给大模型最近的 8 条记录作为记忆
         agentReq.setHistory(historyList.size() > 8 ? historyList.subList(historyList.size() - 8, historyList.size()) : historyList);
         // 传该岗位题库,让AI优先从题库选题、参考标准答案打分
         agentReq.setQuestions(buildQuestionDTOs(session.getPositionId()));
 
-        // 4. 调用 Python 微服务
-        RestTemplate restTemplate = new RestTemplate();
-        AgentChatRespDTO agentResp;
+        // 4. 流式调用Agent,边读边转发(可变状态用数组承载以满足effectively-final)
+        final List<AgentChatReqDTO.ChatMessageDTO> finalHistory = historyList;
+        final String finalUserContent = userContent;
+        final String finalCacheKey = cacheKey;
+        final boolean[] donePersisted = {false};
+        final boolean[] errorForwarded = {false};
+        final boolean[] clientGone = {false};
+        final String[] agentError = {null};
+
         try {
-            ResponseEntity<AgentChatRespDTO> response = restTemplate.postForEntity(agentUrl, agentReq, AgentChatRespDTO.class);
-            agentResp = response.getBody();
+            REST_TEMPLATE.execute(agentUrl, HttpMethod.POST,
+                    request -> {
+                        // 请求回调:手动写token头+JSON体(不走消息转换器,响应侧流式读取)
+                        buildAgentEntity(agentReq).getHeaders()
+                                .forEach((name, values) -> request.getHeaders().put(name, values));
+                        request.getBody().write(JSON.toJSONString(agentReq).getBytes(StandardCharsets.UTF_8));
+                    },
+                    response -> {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(response.getBody(), StandardCharsets.UTF_8));
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    // 先转发给前端;浏览器提前断开则停止写入,但继续读完以便落库
+                    if (!clientGone[0]) {
+                        try {
+                            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                            out.flush();
+                        } catch (IOException e) {
+                            clientGone[0] = true;
+                        }
+                    }
+                    // 再记账
+                    try {
+                        JSONObject ev = JSON.parseObject(line);
+                        String type = ev.getString("type");
+                        if ("done".equals(type) && !donePersisted[0]) {
+                            if (StringUtils.isEmpty(ev.getString("aiReply"))) {
+                                agentError[0] = "AI返回内容为空";
+                            } else {
+                                donePersisted[0] = true;
+                                persistRoundOnDone(sessionId, chatDTO, ev, finalHistory, finalUserContent, finalCacheKey);
+                            }
+                        } else if ("error".equals(type)) {
+                            errorForwarded[0] = true;
+                            agentError[0] = ev.getString("message");
+                        }
+                    } catch (Exception parseEx) {
+                        // 单行解析失败不影响转发
+                    }
+                }
+                return null;
+            });
         } catch (Exception e) {
-            // 如果 Python 挂了，移除刚才加到 redis 里的最后一条，防止脏数据
-            historyList.remove(historyList.size() - 1);
-            redisCache.deleteObject(cacheKey);
-            if (!historyList.isEmpty()) {
-                redisCache.setCacheList(cacheKey, historyList);
-            }
-            throw new ServiceException("AI 大脑思考异常，请稍后再试：" + e.getMessage());
+            agentError[0] = e.getMessage();
         }
 
-        // 5. 将 AI 的回复追加进 Redis，完成本轮闭环
-        historyList.add(new AgentChatReqDTO.ChatMessageDTO("ai", agentResp.getAiReply()));
+        // 5. 没拿到done=本轮失败:回滚user消息,并补发error事件(Agent发过就不重复)
+        if (!donePersisted[0]) {
+            rollbackUserMessage(finalHistory, finalCacheKey);
+            if (!errorForwarded[0]) {
+                String msg = StringUtils.isNotEmpty(agentError[0])
+                        ? "AI 大脑思考异常，请稍后再试：" + agentError[0]
+                        : "AI服务连接中断，请稍后再试";
+                safeWrite(out, errorEvent(msg));
+            }
+        }
+    }
+
+    /**
+     * done事件到达即落库:Redis闭环 + 对话记录同步插入(单行INSERT毫秒级),
+     * 让前端拿到done触发end时,报告生成所需数据已就位。
+     */
+    private void persistRoundOnDone(Long sessionId, InterviewChatDTO chatDTO, JSONObject ev,
+                                    List<AgentChatReqDTO.ChatMessageDTO> historyList,
+                                    String userContent, String cacheKey) {
+        String aiReply = ev.getString("aiReply");
+        // 1) Redis闭环
+        historyList.add(new AgentChatReqDTO.ChatMessageDTO("ai", aiReply));
         redisCache.deleteObject(cacheKey);
         redisCache.setCacheList(cacheKey, historyList);
         redisCache.expire(cacheKey, 2, java.util.concurrent.TimeUnit.HOURS);
 
-        // 6. 异步存入 MySQL 落库
-        final String finalUserContent = userContent;
-
-        threadPoolTaskExecutor.execute(() -> {
+        // 2) 对话记录落库(失败只记日志,不影响已发出的回复)
+        try {
             AipInterviewDialogue dialogueLog = new AipInterviewDialogue();
             dialogueLog.setSessionId(sessionId);
             dialogueLog.setRoundNum(chatDTO.getRoundNum());
-            dialogueLog.setUserContent(finalUserContent);
+            dialogueLog.setUserContent(userContent);
             dialogueLog.setAudioUrl(chatDTO.getAudioUrl());
-            dialogueLog.setAiContent(agentResp.getAiReply());
-            dialogueLog.setTurnScore(new java.math.BigDecimal(agentResp.getTurnScore() != null ? agentResp.getTurnScore() : 0));
-            dialogueLog.setVoiceFeatures(agentResp.getVoiceFeatures());
+            dialogueLog.setAiContent(aiReply);
+            Double score = ev.getDouble("turnScore");
+            dialogueLog.setTurnScore(score != null ? java.math.BigDecimal.valueOf(score) : java.math.BigDecimal.ZERO);
+            dialogueLog.setVoiceFeatures(ev.getString("voiceFeatures"));
             dialogueLog.setCreateTime(DateUtils.getNowDate());
-
             dialogueMapper.insertAipInterviewDialogue(dialogueLog);
-        });
+        } catch (Exception e) {
+            log.error("对话记录落库失败 sessionId={} round={}", sessionId, chatDTO.getRoundNum(), e);
+        }
+    }
 
-        // 7. 返回给前端展示
-        return agentResp;
+    /**
+     * Agent调用失败:移除本轮user消息,恢复Redis历史(防止脏数据)
+     */
+    private void rollbackUserMessage(List<AgentChatReqDTO.ChatMessageDTO> historyList, String cacheKey) {
+        if (!historyList.isEmpty()) {
+            historyList.remove(historyList.size() - 1);
+        }
+        redisCache.deleteObject(cacheKey);
+        if (!historyList.isEmpty()) {
+            redisCache.setCacheList(cacheKey, historyList);
+        }
+    }
+
+    private String errorEvent(String message) {
+        JSONObject ev = new JSONObject();
+        ev.put("type", "error");
+        ev.put("message", message);
+        return ev.toJSONString() + "\n";
+    }
+
+    /**
+     * 尽力写出一行(前端可能已断开,失败忽略)
+     */
+    private void safeWrite(OutputStream out, String line) {
+        try {
+            out.write(line.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (IOException e) {
+            // 前端断开,忽略
+        }
     }
 
     /**
@@ -280,6 +420,10 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         if (session.getStatus() != 0) {
             throw new ServiceException("该会话已结束");
         }
+        // 归属校验:只能结束自己的会话(防IDOR)
+        if (session.getUserId() == null || !session.getUserId().equals(SecurityUtils.getUserId())) {
+            throw new ServiceException("无权操作该面试会话");
+        }
         AipInterviewSession update = new AipInterviewSession();
         update.setId(sessionId);
         update.setStatus(1);
@@ -288,12 +432,14 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
         update.setUpdateTime(DateUtils.getNowDate());
         aipInterviewSessionMapper.updateAipInterviewSession(update);
 
-        // 面试已结束,尝试生成评估报告(失败只记日志,不影响面试结束本身)
-        try {
-            generateReport(sessionId, session);
-        } catch (Exception e) {
-            log.warn("面试会话{}报告生成失败: {}", sessionId, e.getMessage());
-        }
+        // 报告改为后台生成:原先同步等LLM(读超时上限150秒),结束接口会卡到用户超时才返回
+        threadPoolTaskExecutor.execute(() -> {
+            try {
+                generateReport(sessionId, session);
+            } catch (Exception e) {
+                log.warn("面试会话{}报告生成失败: {}", sessionId, e.getMessage());
+            }
+        });
     }
 
     /**
@@ -349,8 +495,7 @@ public class AipInterviewSessionServiceImpl implements IAipInterviewSessionServi
 
         // 3. 调用 Python Agent 的报告接口(配置里的 /chat 换成 /report)
         String reportUrl = agentUrl.replace("/chat", "/report");
-        RestTemplate restTemplate = new RestTemplate();
-        ResponseEntity<AgentReportRespDTO> response = restTemplate.postForEntity(reportUrl, reportReq, AgentReportRespDTO.class);
+        ResponseEntity<AgentReportRespDTO> response = REST_TEMPLATE.postForEntity(reportUrl, buildAgentEntity(reportReq), AgentReportRespDTO.class);
         AgentReportRespDTO reportResp = response.getBody();
         if (reportResp == null) {
             throw new ServiceException("报告服务无响应");

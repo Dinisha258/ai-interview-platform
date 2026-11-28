@@ -16,6 +16,10 @@
           <div class="session-time">{{ session.createTime }}
             <el-tag v-if="session.status === 0" size="mini" type="success">进行中</el-tag>
             <el-tag v-else size="mini" type="info">已结束</el-tag>
+            <span
+              v-if="session.status === 1 && session.totalScore != null"
+              :class="['score-badge', scoreLevelClass(session.totalScore)]"
+            >{{ Number(session.totalScore).toFixed(0) }}分</span>
           </div>
         </div>
       </div>
@@ -23,51 +27,85 @@
 
     <div class="main-chat">
       <div class="chat-header">
-        <span class="chat-title">
-          <i class="el-icon-headset"></i> AI 面试官
-        </span>
-        <el-button type="danger" size="small" plain icon="el-icon-switch-button" @click="handleEndInterview" :disabled="!isSessionActive" :loading="endLoading">
-          {{ endLoading ? '报告生成中...' : '结束面试' }}
-        </el-button>
+        <div class="chat-title">
+          <i class="el-icon-headset"></i>
+          <span>{{ sessionTitle }}</span>
+          <el-tag v-if="activeSession" size="mini" type="info">{{ levelText }}</el-tag>
+          <el-tag v-if="isSessionActive && roundNum > 0" size="mini" type="warning">第 {{ roundNum }} 轮</el-tag>
+          <el-tag v-if="activeSession && !isSessionActive" size="mini" type="info">已结束</el-tag>
+        </div>
+        <div class="chat-header-actions">
+          <el-button
+            size="mini"
+            plain
+            :type="muted ? 'info' : 'primary'"
+            @click="toggleMute"
+          >{{ muted ? '配音关' : '配音开' }}</el-button>
+          <el-button type="danger" size="small" plain icon="el-icon-switch-button" @click="handleEndInterview" :disabled="!isSessionActive" :loading="endLoading">
+            {{ endLoading ? '报告生成中...' : '结束面试' }}
+          </el-button>
+        </div>
       </div>
 
-      <div class="chat-box" ref="chatBox">
-        <div v-for="(msg, index) in messageList" :key="index" :class="['message-row', msg.role === 'user' ? 'is-user' : 'is-ai']">
+      <div class="chat-body">
+        <div class="chat-box" ref="chatBox" @scroll="handleChatScroll">
+          <div v-for="(msg, index) in messageList" :key="index" :class="['message-row', msg.role === 'user' ? 'is-user' : 'is-ai']">
 
-          <div class="avatar ai-avatar" v-if="msg.role === 'ai'">AI</div>
+            <div class="avatar ai-avatar" v-if="msg.role === 'ai'">AI</div>
 
-          <div class="message-bubble">
-            <div class="text-content" v-if="!msg.isThinking" v-html="formatText(msg.content)"></div>
+            <div class="message-bubble">
+              <div class="text-content" v-if="!msg.isThinking" v-html="formatText(msg.content)"></div>
 
-            <div class="thinking-dots" v-else>
-              <span></span><span></span><span></span>
+              <div class="thinking-dots" v-else>
+                <span></span><span></span><span></span>
+              </div>
             </div>
-          </div>
 
-          <div class="avatar user-avatar" v-if="msg.role === 'user'">我</div>
+            <div class="avatar user-avatar" v-if="msg.role === 'user'">我</div>
+          </div>
         </div>
+        <!-- 向上翻阅历史时,提供回到底部的入口(流式输出不再强行拽回) -->
+        <button v-show="!atBottom" class="jump-latest" @click="jumpToLatest">
+          <i class="el-icon-bottom"></i> 最新
+        </button>
+      </div>
+
+      <!-- 会话结束后的状态横幅:明确告知结果与下一步 -->
+      <div v-if="activeSession && !isSessionActive" class="ended-banner">
+        <span class="ended-text">
+          <i class="el-icon-info"></i>
+          本场面试已结束{{ reportData ? '，评估报告已生成' : '，报告生成中或稍后可在"我的报告"查看' }}
+        </span>
+        <span class="ended-actions">
+          <el-button size="mini" type="primary" plain icon="el-icon-document" @click="viewReport">查看报告</el-button>
+          <el-button size="mini" type="success" plain icon="el-icon-plus" @click="openNewDialog">开始新面试</el-button>
+        </span>
       </div>
 
       <div class="chat-input-area">
         <el-input
           type="textarea"
           :rows="3"
-          placeholder="请输入你的回答，或点击左侧语音按钮..."
+          :placeholder="inputPlaceholder"
           v-model="inputContent"
           resize="none"
-          @keyup.enter.native="handleSend"
+          :disabled="!isSessionActive || isRecording"
+          @keydown.enter.native="handleInputKeyup"
         ></el-input>
         <div class="input-actions">
-          <el-tooltip :content="isRecording ? '点击停止录音并发送' : '点击开始语音输入'" placement="top">
-            <el-button
-              :type="isRecording ? 'danger' : 'info'"
-              circle
-              :icon="isRecording ? 'el-icon-turn-off-microphone' : 'el-icon-mic'"
-              @click="handleVoiceInput"
-              :disabled="isAiReplying || !isSessionActive"
-            ></el-button>
-          </el-tooltip>
-          <span v-if="isRecording" class="recording-hint">录音中... {{ recordingSeconds }}s</span>
+          <div class="input-actions-left">
+            <el-tooltip :content="isRecording ? '点击停止录音并发送' : '点击开始语音输入'" placement="top">
+              <el-button
+                :type="isRecording ? 'danger' : 'info'"
+                circle
+                :icon="isRecording ? 'el-icon-turn-off-microphone' : 'el-icon-mic'"
+                @click="handleVoiceInput"
+                :disabled="isAiReplying || !isSessionActive"
+              ></el-button>
+            </el-tooltip>
+            <span v-if="isRecording" class="recording-hint">录音中... {{ recordingSeconds }}s</span>
+            <span v-else-if="isSessionActive" class="input-hint">Enter 发送 · Shift+Enter 换行</span>
+          </div>
           <el-button type="primary" :loading="isAiReplying" @click="handleSend" :disabled="!isSessionActive">发送回答 <i class="el-icon-s-promotion"></i></el-button>
         </div>
       </div>
@@ -102,8 +140,9 @@
 </template>
 
 <script>
-import { startInterview, interviewChat, endInterview, listMySessions, getDialogues, uploadAudio, listPositionOptions } from "@/api/aip/interview";
+import { startInterview, endInterview, listMySessions, getDialogues, uploadAudio, listPositionOptions } from "@/api/aip/interview";
 import { listMyReports } from "@/api/aip/report";
+import { getToken } from "@/utils/auth";
 import ReportDetail from "@/components/ReportDetail/index.vue";
 
 export default {
@@ -131,7 +170,10 @@ export default {
       recordingSeconds: 0,
       mediaRecorder: null,
       audioChunks: [],
-      recordingTimer: null
+      recordingTimer: null,
+      // TTS配音开关(持久化) + 滚动位置跟踪(上翻阅读时不强制拽回底部)
+      muted: localStorage.getItem('aip_tts_muted') === '1',
+      atBottom: true
     };
   },
   computed: {
@@ -140,6 +182,20 @@ export default {
     },
     isSessionActive() {
       return this.activeSession && this.activeSession.status === 0;
+    },
+    // 头部:当前面试岗位名
+    sessionTitle() {
+      if (!this.activeSession) return 'AI 面试官';
+      return (this.activeSession.positionName || '未知岗位') + ' 面试';
+    },
+    levelText() {
+      const map = { 1: '实习生', 2: '初级', 3: '中级', 4: '高级' };
+      return map[this.activeSession && this.activeSession.targetLevel] || '';
+    },
+    inputPlaceholder() {
+      if (!this.isSessionActive) return '本场面试已结束，可查看报告或开始新面试';
+      if (this.isRecording) return '录音中，点击麦克风按钮停止并发送…';
+      return '请输入你的回答，Enter 发送，Shift+Enter 换行…';
     }
   },
   created() {
@@ -234,7 +290,7 @@ export default {
             this.roundNum = d.roundNum;
           }
         });
-        this.scrollToBottom();
+        this.scrollToBottom(true);
       } catch (e) {
         console.error("加载对话记录失败", e);
       }
@@ -262,9 +318,49 @@ export default {
 
       this.messageList.push({ role: 'user', content: text, isThinking: false });
       this.inputContent = "";
-      this.scrollToBottom();
+      this.scrollToBottom(true);
 
       await this.sendToAgent({ textContent: text });
+    },
+
+    // Enter 发送 / Shift+Enter 换行(中文输入法组字确认的 Enter 不拦截)
+    handleInputKeyup(e) {
+      if (e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      this.handleSend();
+    },
+
+    // TTS配音开关(持久化到localStorage)
+    toggleMute() {
+      this.muted = !this.muted;
+      try {
+        localStorage.setItem('aip_tts_muted', this.muted ? '1' : '0');
+      } catch (err) { /* 隐私模式下忽略 */ }
+      this.$message.info(this.muted ? '已关闭AI配音' : '已开启AI配音');
+    },
+
+    // 结束横幅"查看报告":拉取本场报告并弹窗
+    async viewReport() {
+      try {
+        const res = await listMyReports();
+        const mine = (res.data || []).find(r => r.sessionId === this.activeSessionId);
+        if (mine) {
+          this.reportData = mine;
+          this.showReportDialog = true;
+        } else {
+          this.$message.warning('报告还在生成中，请稍后再试');
+        }
+      } catch (e) {
+        this.$message.warning('获取报告失败，请稍后再试');
+      }
+    },
+
+    // 侧栏得分徽标配色
+    scoreLevelClass(score) {
+      const s = Number(score || 0);
+      if (s >= 80) return 'good';
+      if (s >= 60) return 'mid';
+      return 'low';
     },
 
     // 语音输入
@@ -393,68 +489,112 @@ export default {
       return new Blob([buf], { type: 'audio/wav' });
     },
 
-    // 统一发送到 Agent
+    // 统一发送到 Agent(NDJSON流式:delta逐字上屏,done解锁收尾,tts单独播放)
     async sendToAgent(params) {
       this.isAiReplying = true;
       const aiMsgIndex = this.messageList.push({ role: 'ai', content: "", isThinking: true }) - 1;
-      this.scrollToBottom();
+      this.scrollToBottom(true);
 
       this.roundNum++;
 
       try {
-        const res = await interviewChat({
-          sessionId: this.activeSessionId,
-          roundNum: this.roundNum,
-          textContent: params.textContent || null,
-          audioUrl: params.audioUrl || null
+        const resp = await fetch(process.env.VUE_APP_BASE_API + '/api/control/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + getToken()
+          },
+          body: JSON.stringify({
+            sessionId: this.activeSessionId,
+            roundNum: this.roundNum,
+            textContent: params.textContent || null,
+            audioUrl: params.audioUrl || null
+          })
         });
-        const data = res.data;
-        this.messageList[aiMsgIndex].isThinking = false;
 
-        // 播放 TTS 语音
-        this.playTtsAudio(data.ttsAudioBase64);
+        // 校验失败(会话无效/无权)时后端返回普通JSON——此时流还没开始
+        const contentType = resp.headers.get('content-type') || '';
+        if (!resp.ok || contentType.indexOf('application/json') !== -1) {
+          let errBody = {};
+          try { errBody = await resp.json(); } catch (e) { /* 响应体不是JSON时忽略 */ }
+          throw new Error(errBody.msg || ('请求失败(' + resp.status + ')'));
+        }
 
-        this.playTypewriterEffect(aiMsgIndex, data.aiReply, () => {
-          if (data.isFinished) {
-            this.doEndInterview();
+        // 逐行读NDJSON事件流
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buf = '';
+        let fullText = '';
+        let doneData = null;
+        let streamError = null;
+
+        const handleEvent = (ev) => {
+          if (ev.type === 'delta') {
+            if (this.messageList[aiMsgIndex].isThinking) {
+              this.messageList[aiMsgIndex].isThinking = false;
+            }
+            fullText += ev.content || '';
+            this.messageList[aiMsgIndex].content = fullText;
+            this.scrollToBottom();
+          } else if (ev.type === 'done') {
+            doneData = ev;
+            // 以服务端最终结果为准(纠正增量抽取可能的偏差)
+            if (ev.aiReply) {
+              fullText = ev.aiReply;
+              this.messageList[aiMsgIndex].content = ev.aiReply;
+            }
+            this.messageList[aiMsgIndex].isThinking = false;
+            this.scrollToBottom();
+          } else if (ev.type === 'tts') {
+            this.playTtsAudio(ev.ttsAudioBase64);
+          } else if (ev.type === 'error') {
+            streamError = ev.message || 'AI 思考时出现了问题，请重试。';
           }
-        });
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx);
+            buf = buf.slice(idx + 1);
+            if (line.trim()) {
+              try { handleEvent(JSON.parse(line)); } catch (e) { console.warn('忽略无法解析的流事件', line); }
+            }
+          }
+        }
+        if (buf.trim()) {
+          try { handleEvent(JSON.parse(buf.trim())); } catch (e) { /* 尾行解析失败忽略 */ }
+        }
+
+        if (streamError) throw new Error(streamError);
+        if (!doneData) throw new Error('AI服务连接中断，请重试');
+
+        // AI判定面试结束 → 自动结束(不await,避免报告轮询期间锁住会话切换)
+        if (doneData.isFinished) {
+          this.doEndInterview();
+        }
       } catch (e) {
+        console.error('对话流失败', e);
         this.messageList[aiMsgIndex].isThinking = false;
-        this.messageList[aiMsgIndex].content = "抱歉，AI 思考时出现了问题，请重试。";
-        this.isAiReplying = false;
+        this.messageList[aiMsgIndex].content = e.message || '抱歉，AI 思考时出现了问题，请重试。';
         this.roundNum--;
+      } finally {
+        this.isAiReplying = false;
       }
     },
 
-    // 播放 TTS 音频
+    // 播放 TTS 音频(配音开关关闭时静默)
     playTtsAudio(base64Audio) {
-      if (!base64Audio) return;
+      if (!base64Audio || this.muted) return;
       try {
         const audio = new Audio('data:audio/wav;base64,' + base64Audio);
         audio.play().catch(e => console.warn("TTS 自动播放被浏览器拦截", e));
       } catch (e) {
         console.warn("TTS 播放失败", e);
       }
-    },
-
-    // 打字机特效核心逻辑
-    playTypewriterEffect(msgIndex, fullText, onComplete) {
-      let currentIndex = 0;
-      let currentText = "";
-
-      const typeInterval = setInterval(() => {
-        if (currentIndex < fullText.length) {
-          currentText += fullText.charAt(currentIndex);
-          this.messageList[msgIndex].content = currentText;
-          currentIndex++;
-          this.scrollToBottom();
-        } else {
-          clearInterval(typeInterval);
-          this.isAiReplying = false;
-          if (onComplete) onComplete();
-        }
-      }, 50);
     },
 
     // 结束面试
@@ -472,16 +612,16 @@ export default {
       }).catch(() => {});
     },
 
-    // 调用结束接口(后端会同步生成报告,耗时较长)
+    // 调用结束接口(后端立即返回,报告改为后台生成)
     async doEndInterview() {
       if (this.endLoading) return;
       this.endLoading = true;
       try {
         await endInterview(this.activeSessionId);
-        this.$message.success("面试已结束");
+        this.$message.success("面试已结束，报告生成中…");
         this.loadSessions();
-        // 拉取刚生成的报告并弹窗展示
-        this.fetchAndShowReport();
+        // 轮询等待后台生成的报告并弹窗展示
+        await this.pollForReport();
       } catch (e) {
         console.error("结束面试失败", e);
         this.$message.error("结束面试失败，请重试");
@@ -490,32 +630,51 @@ export default {
       }
     },
 
-    // 获取报告(走"我的报告"接口取本人本场报告;生成失败时给出友好提示)
-    async fetchAndShowReport() {
-      try {
-        const res = await listMyReports();
-        const reports = res.data || [];
-        const mine = reports.find(r => r.sessionId === this.activeSessionId);
-        if (mine) {
-          this.reportData = mine;
-          this.showReportDialog = true;
-        } else {
-          this.$message.warning("面试已结束，但报告生成失败，稍后可在报告管理中查看");
+    // 轮询报告(后端异步生成,通常10~40秒;超时给出兜底提示,可在报告管理重新生成)
+    async pollForReport() {
+      const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+      for (let i = 0; i < 40; i++) { // 最多等120秒
+        await sleep(3000);
+        if (this._isDestroyed) return;
+        try {
+          const res = await listMyReports();
+          const mine = (res.data || []).find(r => r.sessionId === this.activeSessionId);
+          if (mine) {
+            this.reportData = mine;
+            this.showReportDialog = true;
+            return;
+          }
+        } catch (e) {
+          console.warn("轮询报告失败，继续重试", e); // 网络抖动不中断轮询
         }
-      } catch (e) {
-        console.warn("获取报告失败", e);
-        this.$message.warning("面试已结束，但报告生成失败，稍后可在报告管理中查看");
+      }
+      if (!this._isDestroyed) {
+        this.$message.warning("面试已结束，但报告生成较慢或失败，稍后可在报告管理中查看");
       }
     },
 
-    // 保持滚动条在最底部
-    scrollToBottom() {
+    // 滚动到底部:force=强制(发消息/切会话);默认仅在接近底部时跟随,不打断上翻阅读
+    scrollToBottom(force) {
       this.$nextTick(() => {
         const box = this.$refs.chatBox;
-        if (box) {
+        if (!box) return;
+        const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
+        if (force || nearBottom) {
           box.scrollTop = box.scrollHeight;
+          this.atBottom = true;
         }
       });
+    },
+
+    // 滚动事件:维护"是否在底部"状态,控制"回到底部"悬浮按钮显隐
+    handleChatScroll() {
+      const box = this.$refs.chatBox;
+      if (!box) return;
+      this.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
+    },
+
+    jumpToLatest() {
+      this.scrollToBottom(true);
     },
 
     // 处理文本换行显示
@@ -616,6 +775,26 @@ export default {
   font-size: 16px;
   font-weight: bold;
   color: #303133;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* 消息区容器(相对定位,承载"回到底部"悬浮按钮) */
+.chat-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
 }
 
 /* 消息滚动区 */
@@ -736,5 +915,82 @@ export default {
 @keyframes typing {
   0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
   40% { transform: scale(1); opacity: 1; }
+}
+
+/* === 界面优化:结束横幅 / 回到底部 / 侧栏得分 / 输入提示 === */
+
+/* 会话结束状态横幅 */
+.ended-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  background-color: #ecf5ff;
+  border-top: 1px solid #d9ecff;
+  font-size: 13px;
+  color: #303133;
+}
+
+.ended-text i {
+  color: #409eff;
+  margin-right: 4px;
+}
+
+.ended-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* "回到底部"悬浮按钮 */
+.jump-latest {
+  position: absolute;
+  right: 24px;
+  bottom: 18px;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  background-color: #409eff;
+  color: #fff;
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 5;
+}
+
+.jump-latest:hover {
+  background-color: #66b1ff;
+}
+
+/* 侧栏已结束会话的得分徽标 */
+.score-badge {
+  display: inline-block;
+  min-width: 40px;
+  padding: 0 6px;
+  margin-left: 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #fff;
+  text-align: center;
+  line-height: 18px;
+}
+
+.score-badge.good { background-color: #67c23a; }
+.score-badge.mid { background-color: #e6a23c; }
+.score-badge.low { background-color: #f56c6c; }
+
+/* 输入区左侧:语音按钮 + 键盘提示 */
+.input-actions-left {
+  display: flex;
+  align-items: center;
+}
+
+.input-hint {
+  font-size: 12px;
+  color: #c0c4cc;
+  margin-left: 12px;
+  user-select: none;
 }
 </style>
