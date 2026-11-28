@@ -5,7 +5,6 @@ import java.util.List;
 import com.ruoyi.aip.domain.AipInterviewDialogue;
 import com.ruoyi.aip.domain.AipInterviewSession;
 import com.ruoyi.aip.domain.AipPosition;
-import com.ruoyi.aip.domain.dto.AgentChatRespDTO;
 import com.ruoyi.aip.domain.dto.InterviewChatDTO;
 import com.ruoyi.aip.service.IAipInterviewDialogueService;
 import com.ruoyi.aip.service.IAipInterviewReportService;
@@ -13,11 +12,16 @@ import com.ruoyi.aip.service.IAipInterviewSessionService;
 import com.ruoyi.aip.service.IAipPositionService;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.aip.domain.dto.StartInterviewDTO;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 @RestController
 @RequestMapping("/api/control")
@@ -46,12 +50,18 @@ public class AipInterviewController extends BaseController {
     }
 
     /**
-     * 面试核心问答接口：接收学生回答，返回 AI 追问/评价
+     * 面试核心问答接口(NDJSON流式):接收学生回答,AI追问边生成边返回。
+     * 事件序列: delta* → done(元数据) → tts(可选),或 error。
+     * 校验失败(会话无效/无权)在流开始前抛出,走全局异常处理器返回普通JSON。
      */
     @PostMapping("/chat")
-    public AjaxResult chat(@Validated @RequestBody InterviewChatDTO chatDTO) {
-        AgentChatRespDTO aiResponse = iAipInterviewSessionService.processChat(chatDTO);
-        return AjaxResult.success(aiResponse);
+    public ResponseEntity<StreamingResponseBody> chat(@Validated @RequestBody InterviewChatDTO chatDTO) {
+        iAipInterviewSessionService.assertChatable(chatDTO.getSessionId());
+        StreamingResponseBody body = out -> iAipInterviewSessionService.processChatStream(chatDTO, out);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/x-ndjson;charset=UTF-8"))
+                .cacheControl(CacheControl.noStore())
+                .body(body);
     }
 
     /**
@@ -76,10 +86,15 @@ public class AipInterviewController extends BaseController {
     }
 
     /**
-     * 获取指定会话的对话记录
+     * 获取指定会话的对话记录(仅限本人的会话:会话ID自增可遍历,防越权看他人面试内容)
      */
     @GetMapping("/dialogues/{sessionId}")
     public AjaxResult dialogues(@PathVariable Long sessionId) {
+        AipInterviewSession session = iAipInterviewSessionService.selectAipInterviewSessionById(sessionId);
+        Long userId = SecurityUtils.getUserId();
+        if (session == null || session.getUserId() == null || !session.getUserId().equals(userId)) {
+            throw new ServiceException("会话不存在或无权访问");
+        }
         AipInterviewDialogue query = new AipInterviewDialogue();
         query.setSessionId(sessionId);
         List<AipInterviewDialogue> list = iAipInterviewDialogueService.selectAipInterviewDialogueList(query);

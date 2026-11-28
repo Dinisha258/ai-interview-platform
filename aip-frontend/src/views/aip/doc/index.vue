@@ -102,7 +102,13 @@
       <el-table-column label="MinIO访问路径" align="center" prop="fileUrl" />
       <el-table-column label="文件大小" align="center" prop="fileSize" />
       <el-table-column label="文件后缀名" align="center" prop="fileType" />
-      <el-table-column label="向量状态(0未同步 1同步中 2已同步 3失败)" align="center" prop="vectorStatus" />
+      <el-table-column label="向量化状态" align="center" prop="vectorStatus" width="110">
+        <template slot-scope="scope">
+          <el-tag size="mini" :type="scope.row.vectorStatus === 1 ? 'success' : (scope.row.vectorStatus === 2 ? 'danger' : 'info')">
+            {{ scope.row.vectorStatus === 1 ? '已向量化' : (scope.row.vectorStatus === 2 ? '失败' : '待处理') }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="最近一次Embedding时间" align="center" prop="lastVectorTime" width="180">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.lastVectorTime, '{y}-{m}-{d}') }}</span>

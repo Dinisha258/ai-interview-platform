@@ -71,11 +71,19 @@ public interface IAipInterviewSessionService
     public Long startInterview(Long userId, StartInterviewDTO startDTO);
 
     /**
-     * 核心问答调度逻辑
-     * @param chatDTO 问答请求参数
-     * @return AI 回复
+     * 聊天前置校验(同步执行,失败抛ServiceException走全局异常处理):
+     * 会话存在、进行中、且属于当前登录人
+     * @param sessionId 会话ID
      */
-    public AgentChatRespDTO processChat(InterviewChatDTO chatDTO);
+    public void assertChatable(Long sessionId);
+
+    /**
+     * 核心问答调度逻辑(流式):从Agent读NDJSON事件边收边转发给前端,
+     * 收到done事件时立即写Redis历史并落库对话记录
+     * @param chatDTO 问答请求参数
+     * @param out 前端响应输出流(NDJSON,一行一个事件)
+     */
+    public void processChatStream(InterviewChatDTO chatDTO, java.io.OutputStream out);
 
     /**
      * 结束面试会话

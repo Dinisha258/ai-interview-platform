@@ -140,6 +140,8 @@ aip:
   agent:
     # FastAPI Agent 微服务地址
     url: http://127.0.0.1:8000/api/agent/chat
+    # 内部调用令牌:必须与 aip-agent/.env 的 AGENT_TOKEN 一致(Agent凭此拒绝外部直连)
+    token: a51f4a6ca6ea8b102c4e5fb8a9d92a50
   redis:
     # 面试上下文 Redis Key 前缀
     ctx-prefix: "aip:interview:ctx:"

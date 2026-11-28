@@ -6,7 +6,8 @@ spring:
         druid:
             # 主库数据源(本地MySQL;原远程库 122.246.0.213:33670 已不可达)
             master:
-                url: jdbc:mysql://127.0.0.1:3306/aip?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8
+                # allowPublicKeyRetrieval: MySQL8 caching_sha2密码插件在useSSL=false时必须允许取公钥,否则启动即报"Public Key Retrieval is not allowed"
+                url: jdbc:mysql://127.0.0.1:3306/aip?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
                 username: root
                 password: ${AIP_DB_PWD:123456}
             # 从库数据源

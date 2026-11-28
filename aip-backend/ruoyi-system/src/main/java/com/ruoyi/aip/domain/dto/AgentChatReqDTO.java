@@ -13,8 +13,10 @@ public class AgentChatReqDTO {
     private String audioUrl;         // 录音文件在 MinIO 上的 URL
     private String positionName;     // 岗位名
     private Integer targetLevel;     // 难度等级
+    private Long positionId;         // 岗位ID(RAG按岗位检索知识库)
     private List<ChatMessageDTO> history; // Redis 历史记录
     private List<QuestionDTO> questions; // 该岗位题库(出题与打分参考)
+    private Boolean stream;              // true=Agent以NDJSON流式返回(delta/done/tts/error)
 
     @Data
     @AllArgsConstructor
