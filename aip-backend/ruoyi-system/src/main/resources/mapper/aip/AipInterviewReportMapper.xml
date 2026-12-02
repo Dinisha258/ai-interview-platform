@@ -18,14 +18,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="totalScore"    column="total_score"    />
         <result property="endTime"    column="end_time"    />
         <result property="positionName"    column="position_name"    />
+        <result property="nickName"    column="nick_name"    />
     </resultMap>
 
     <sql id="selectAipInterviewReportVo">
         select r.id, r.session_id, r.radar_dimensions, r.highlights, r.weaknesses, r.learning_advice, r.create_time,
-               s.user_id, s.target_level, s.total_score, s.end_time, p.name as position_name
+               s.user_id, s.target_level, s.total_score, s.end_time, p.name as position_name, u.nick_name
         from aip_interview_report r
         left join aip_interview_session s on r.session_id = s.id
         left join aip_position p on s.position_id = p.id
+        left join sys_user u on s.user_id = u.user_id
     </sql>
 
     <select id="selectAipInterviewReportList" parameterType="AipInterviewReport" resultMap="AipInterviewReportResult">
@@ -33,8 +35,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <where>
             <if test="sessionId != null "> and r.session_id = #{sessionId}</if>
             <if test="positionName != null  and positionName != ''"> and p.name like concat('%', #{positionName}, '%')</if>
+            <if test="positionId != null"> and s.position_id = #{positionId}</if>
+            <if test="userId != null"> and s.user_id = #{userId}</if>
         </where>
         order by r.create_time desc
+    </select>
+
+    <!-- 报告页"面试人"下拉选项:有报告的候选人去重;positionId可选(限定某岗位) -->
+    <select id="selectReportUsers" parameterType="Long" resultType="java.util.HashMap">
+        select distinct s.user_id as userId, u.nick_name as nickName, u.user_name as userName
+        from aip_interview_report r
+        join aip_interview_session s on r.session_id = s.id
+        left join sys_user u on s.user_id = u.user_id
+        where 1 = 1
+        <if test="positionId != null"> and s.position_id = #{positionId}</if>
+        order by coalesce(u.nick_name, u.user_name)
     </select>
 
     <select id="selectAipInterviewReportById" parameterType="Long" resultMap="AipInterviewReportResult">

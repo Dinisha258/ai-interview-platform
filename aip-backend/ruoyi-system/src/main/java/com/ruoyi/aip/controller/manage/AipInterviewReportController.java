@@ -62,6 +62,15 @@ public class AipInterviewReportController extends BaseController
     }
 
     /**
+     * 报告页"面试人"下拉选项:有报告的候选人去重列表(positionId可选)
+     */
+    @GetMapping("/candidates")
+    public AjaxResult candidates(Long positionId)
+    {
+        return success(aipInterviewReportService.selectReportUsers(positionId));
+    }
+
+    /**
      * 根据面试场次查询报告(面试结束后前端拉取展示用)
      */
     @GetMapping("/session/{sessionId}")

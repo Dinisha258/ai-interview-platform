@@ -61,21 +61,6 @@
         <h3 class="drawer-title">系统布局配置</h3>
 
         <div class="drawer-item">
-          <span>开启 Tags-Views</span>
-          <el-switch v-model="tagsView" class="drawer-switch" />
-        </div>
-
-        <div class="drawer-item">
-          <span>持久化标签页</span>
-          <el-switch v-model="tagsViewPersist" :disabled="!tagsView" class="drawer-switch" />
-        </div>
-
-        <div class="drawer-item">
-          <span>显示页签图标</span>
-          <el-switch v-model="tagsIcon" :disabled="!tagsView" class="drawer-switch" />
-        </div>
-
-        <div class="drawer-item">
           <span>固定 Header</span>
           <el-switch v-model="fixedHeader" class="drawer-switch" />
         </div>
@@ -126,39 +111,6 @@ export default {
       set(val) {
         this.$store.dispatch('settings/changeSetting', {
           key: 'fixedHeader',
-          value: val
-        })
-      }
-    },
-    tagsViewPersist: {
-      get() {
-        return this.$store.state.settings.tagsViewPersist
-      },
-      set(val) {
-        this.$store.dispatch('settings/changeSetting', {
-          key: 'tagsViewPersist',
-          value: val
-        })
-      }
-    },
-    tagsView: {
-      get() {
-        return this.$store.state.settings.tagsView
-      },
-      set(val) {
-        this.$store.dispatch('settings/changeSetting', {
-          key: 'tagsView',
-          value: val
-        })
-      }
-    },
-    tagsIcon: {
-      get() {
-        return this.$store.state.settings.tagsIcon
-      },
-      set(val) {
-        this.$store.dispatch('settings/changeSetting', {
-          key: 'tagsIcon',
           value: val
         })
       }
@@ -247,16 +199,13 @@ export default {
     },
     saveSetting() {
       this.$modal.loading("正在保存到本地，请稍候...")
-      if (!this.tagsViewPersist) {
-        this.$cache.local.remove('tags-view-visited')
-      }
+      // 页签栏已移除:清除旧页签缓存,保存的配置里固定关闭
+      this.$cache.local.remove('tags-view-visited')
       this.$cache.local.set(
         "layout-setting",
         `{
             "navType":${this.navType},
-            "tagsView":${this.tagsView},
-            "tagsIcon":${this.tagsIcon},
-            "tagsViewPersist":${this.tagsViewPersist},
+            "tagsView":false,
             "fixedHeader":${this.fixedHeader},
             "sidebarLogo":${this.sidebarLogo},
             "dynamicTitle":${this.dynamicTitle},

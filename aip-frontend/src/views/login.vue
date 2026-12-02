@@ -2,6 +2,7 @@
   <div class="login">
     <el-form ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
       <h3 class="title">{{title}}</h3>
+      <p class="subtitle">大模型驱动的智能面试与评估系统</p>
       <el-form-item prop="username">
         <el-input
           v-model="loginForm.username"
@@ -168,16 +169,27 @@ export default {
   background-size: cover;
 }
 .title {
-  margin: 0px auto 30px auto;
+  margin: 0 auto 6px;
   text-align: center;
-  color: #707070;
+  color: #303133;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 2px;
+}
+
+.subtitle {
+  margin: 0 auto 28px;
+  text-align: center;
+  color: #909399;
+  font-size: 13px;
 }
 
 .login-form {
-  border-radius: 6px;
+  border-radius: 10px;
   background: #ffffff;
   width: 400px;
-  padding: 25px 25px 5px 25px;
+  padding: 28px 28px 8px 28px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
   z-index: 1;
   .el-input {
     height: 38px;

@@ -49,6 +49,12 @@
 
       <div class="chat-body">
         <div class="chat-box" ref="chatBox" @scroll="handleChatScroll">
+          <!-- 空状态:没有任何面试记录时,由用户主动点击开始(不自动弹窗) -->
+          <div v-if="messageList.length === 0" class="chat-empty">
+            <i class="el-icon-headset chat-empty-icon"></i>
+            <p class="chat-empty-text">选择左侧历史面试回顾，或开始一场新的面试</p>
+            <el-button type="primary" icon="el-icon-plus" @click="openNewDialog">开始新面试</el-button>
+          </div>
           <div v-for="(msg, index) in messageList" :key="index" :class="['message-row', msg.role === 'user' ? 'is-user' : 'is-ai']">
 
             <div class="avatar ai-avatar" v-if="msg.role === 'ai'">AI</div>
@@ -74,7 +80,7 @@
       <div v-if="activeSession && !isSessionActive" class="ended-banner">
         <span class="ended-text">
           <i class="el-icon-info"></i>
-          本场面试已结束{{ reportData ? '，评估报告已生成' : '，报告生成中或稍后可在"我的报告"查看' }}
+          本场面试已结束{{ reportData ? '，评估报告已生成' : '，可点击查看评估报告' }}
         </span>
         <span class="ended-actions">
           <el-button size="mini" type="primary" plain icon="el-icon-document" @click="viewReport">查看报告</el-button>
@@ -205,19 +211,30 @@ export default {
     this.stopRecording();
   },
   methods: {
-    // 加载当前用户的会话列表
+    // 加载当前用户的会话列表(不自动弹新建面试弹窗:优先进行中,其次最近一场;全新用户展示空状态)
     async loadSessions() {
       try {
         const res = await listMySessions();
-        this.sessionList = res.data || [];
-        // 优先选中进行中的会话
-        const activeSession = this.sessionList.find(s => s.status === 0);
-        if (activeSession) {
-          this.activeSessionId = activeSession.id;
-          this.loadDialogues(activeSession.id);
+        let list = res.data || [];
+        // 排序:进行中置顶,其余按创建时间倒序(同秒按ID倒序)
+        list = list.slice().sort((a, b) => {
+          if (a.status === 0 && b.status !== 0) return -1;
+          if (b.status === 0 && a.status !== 0) return 1;
+          const ta = (a.createTime || '').toString();
+          const tb = (b.createTime || '').toString();
+          if (ta !== tb) return tb.localeCompare(ta);
+          return (b.id || 0) - (a.id || 0);
+        });
+        this.sessionList = list;
+        const target = list.find(s => s.status === 0) || list[0];
+        if (target) {
+          this.activeSessionId = target.id;
+          this.loadDialogues(target.id);
         } else {
-          // 没有进行中的会话，弹出新建对话框
-          this.openNewDialog();
+          // 没有任何面试记录:清空现场,展示空状态(由用户点击"开始新面试")
+          this.activeSessionId = null;
+          this.messageList = [];
+          this.roundNum = 0;
         }
       } catch (e) {
         console.error("加载会话列表失败", e);
@@ -248,15 +265,11 @@ export default {
       }
       this.newLoading = true;
       try {
-        const res = await startInterview(this.newForm);
+        await startInterview(this.newForm);
         this.showNewDialog = false;
         this.$message.success("面试已开始");
-        // 重新加载会话列表并选中新会话
-        const listRes = await listMySessions();
-        this.sessionList = listRes.data || [];
-        const newId = res.data;
-        this.activeSessionId = newId;
-        this.loadDialogues(newId);
+        // 重新加载:loadSessions 会自动选中刚创建的进行中会话并加载对话
+        await this.loadSessions();
       } catch (e) {
         this.$message.error("创建面试失败，请重试");
         console.error("创建面试失败", e);
@@ -616,12 +629,14 @@ export default {
     async doEndInterview() {
       if (this.endLoading) return;
       this.endLoading = true;
+      // 记住刚结束的会话ID:loadSessions 会重选会话,轮询不能被它影响
+      const endedId = this.activeSessionId;
       try {
-        await endInterview(this.activeSessionId);
+        await endInterview(endedId);
         this.$message.success("面试已结束，报告生成中…");
         this.loadSessions();
         // 轮询等待后台生成的报告并弹窗展示
-        await this.pollForReport();
+        await this.pollForReport(endedId);
       } catch (e) {
         console.error("结束面试失败", e);
         this.$message.error("结束面试失败，请重试");
@@ -631,14 +646,15 @@ export default {
     },
 
     // 轮询报告(后端异步生成,通常10~40秒;超时给出兜底提示,可在报告管理重新生成)
-    async pollForReport() {
+    async pollForReport(sessionId) {
+      const sid = sessionId || this.activeSessionId;
       const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       for (let i = 0; i < 40; i++) { // 最多等120秒
         await sleep(3000);
         if (this._isDestroyed) return;
         try {
           const res = await listMyReports();
-          const mine = (res.data || []).find(r => r.sessionId === this.activeSessionId);
+          const mine = (res.data || []).find(r => r.sessionId === sid);
           if (mine) {
             this.reportData = mine;
             this.showReportDialog = true;
@@ -980,6 +996,28 @@ export default {
 .score-badge.good { background-color: #67c23a; }
 .score-badge.mid { background-color: #e6a23c; }
 .score-badge.low { background-color: #f56c6c; }
+
+/* 空状态:无任何面试记录时的引导(不自动弹窗,由用户主动开始) */
+.chat-empty {
+  height: 100%;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-empty-icon {
+  font-size: 56px;
+  color: #c0c4cc;
+  margin-bottom: 16px;
+}
+
+.chat-empty-text {
+  margin: 0 0 20px;
+  font-size: 14px;
+  color: #909399;
+}
 
 /* 输入区左侧:语音按钮 + 键盘提示 */
 .input-actions-left {

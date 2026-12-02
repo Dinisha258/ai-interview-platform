@@ -1,15 +1,33 @@
 <template>
   <div class="app-container">
-    <!-- 查询条件 -->
+    <!-- 查询条件:岗位 → 面试人 级联下拉筛选 -->
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
-      <el-form-item label="岗位名称" prop="positionName">
-        <el-input
-          v-model="queryParams.positionName"
-          placeholder="请输入岗位名称"
+      <el-form-item label="岗位" prop="positionId">
+        <el-select
+          v-model="queryParams.positionId"
+          placeholder="全部岗位"
+          clearable
+          style="width: 200px"
+          @change="handlePositionChange"
+        >
+          <el-option v-for="p in positionOptions" :key="p.id" :label="p.name" :value="p.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="面试人" prop="userId">
+        <el-select
+          v-model="queryParams.userId"
+          placeholder="全部面试人"
           clearable
           style="width: 180px"
-          @keyup.enter.native="handleQuery"
-        />
+          @change="handleQuery"
+        >
+          <el-option
+            v-for="u in userOptions"
+            :key="u.userId"
+            :label="u.nickName || u.userName || ('ID:' + u.userId)"
+            :value="u.userId"
+          />
+        </el-select>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
@@ -28,6 +46,11 @@
     <!-- 报告列表 -->
     <el-table v-loading="listLoading" :data="reportList">
       <el-table-column label="岗位名称" align="center" prop="positionName" />
+      <el-table-column label="面试人" align="center" prop="nickName" min-width="100">
+        <template slot-scope="scope">
+          {{ scope.row.nickName || scope.row.userId || '—' }}
+        </template>
+      </el-table-column>
       <el-table-column label="目标等级" align="center" prop="targetLevel">
         <template slot-scope="scope">
           <el-tag size="mini">{{ levelName(scope.row.targetLevel) }}</el-tag>
@@ -57,7 +80,8 @@
 </template>
 
 <script>
-import { listReport, delReport, regenerateReport } from '@/api/aip/report'
+import { listReport, delReport, regenerateReport, listReportCandidates } from '@/api/aip/report'
+import { listPosition } from '@/api/aip/position'
 import ReportDetail from '@/components/ReportDetail/index.vue'
 
 export default {
@@ -73,11 +97,16 @@ export default {
       total: 0,
       // 报告表格数据
       reportList: [],
+      // 岗位下拉选项
+      positionOptions: [],
+      // 面试人下拉选项(有报告的人)
+      userOptions: [],
       // 查询参数
       queryParams: {
         pageNum: 1,
         pageSize: 10,
-        positionName: null
+        positionId: null,
+        userId: null
       },
       // 详情弹窗
       showDetail: false,
@@ -85,6 +114,8 @@ export default {
     }
   },
   created() {
+    this.loadPositions()
+    this.loadUsers()
     this.getList()
   },
   methods: {
@@ -99,14 +130,38 @@ export default {
         this.listLoading = false
       })
     },
+    // 加载岗位下拉选项
+    loadPositions() {
+      listPosition({ pageNum: 1, pageSize: 999 }).then(res => {
+        this.positionOptions = res.rows || []
+      }).catch(() => {})
+    },
+    // 加载面试人下拉选项(positionId 为空=全部有报告的人)
+    loadUsers() {
+      listReportCandidates(this.queryParams.positionId || undefined).then(res => {
+        this.userOptions = res.data || []
+      }).catch(() => {
+        this.userOptions = []
+      })
+    },
+    // 切换岗位:清空已选面试人并重载选项,然后重新查询
+    handlePositionChange(val) {
+      this.queryParams.positionId = val || null
+      this.queryParams.userId = null
+      this.loadUsers()
+      this.handleQuery()
+    },
     // 搜索按钮操作
     handleQuery() {
       this.queryParams.pageNum = 1
       this.getList()
     },
-    // 重置按钮操作
+    // 重置按钮操作:清空两个下拉并恢复全量选项
     resetQuery() {
       this.resetForm('queryForm')
+      this.queryParams.positionId = null
+      this.queryParams.userId = null
+      this.loadUsers()
       this.handleQuery()
     },
     // 查看详情

@@ -45,3 +45,9 @@ nbdist/
 !*/build/*.java
 !*/build/*.html
 !*/build/*.xml
+
+######################################################################
+# Logs & runtime temp files
+*-log.txt
+dump.rdb
+tmp_*

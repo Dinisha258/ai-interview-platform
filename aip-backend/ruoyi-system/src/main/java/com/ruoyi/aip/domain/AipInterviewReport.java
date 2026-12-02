@@ -60,7 +60,13 @@ public class AipInterviewReport extends BaseEntity
     /** 岗位名称(联表查询) */
     private String positionName;
 
-    public void setId(Long id) 
+    /** 面试人姓名(联 sys_user.nick_name,列表展示与筛选用) */
+    private String nickName;
+
+    /** 岗位ID(仅查询筛选用,来自会话表,不存于本表) */
+    private Long positionId;
+
+    public void setId(Long id)
     {
         this.id = id;
     }
@@ -168,6 +174,26 @@ public class AipInterviewReport extends BaseEntity
     public void setPositionName(String positionName)
     {
         this.positionName = positionName;
+    }
+
+    public String getNickName()
+    {
+        return nickName;
+    }
+
+    public void setNickName(String nickName)
+    {
+        this.nickName = nickName;
+    }
+
+    public Long getPositionId()
+    {
+        return positionId;
+    }
+
+    public void setPositionId(Long positionId)
+    {
+        this.positionId = positionId;
     }
 
     @Override
