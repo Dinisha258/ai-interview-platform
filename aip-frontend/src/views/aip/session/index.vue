@@ -1,47 +1,47 @@
 <template>
   <div class="app-container">
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
-      <el-form-item label="面试学生ID" prop="userId">
+      <el-form-item label="候选人ID" prop="userId">
         <el-input
           v-model="queryParams.userId"
-          placeholder="请输入面试学生ID"
+          placeholder="请输入候选人ID"
           clearable
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
-      <el-form-item label="面试的目标岗位ID" prop="positionId">
+      <el-form-item label="岗位ID" prop="positionId">
         <el-input
           v-model="queryParams.positionId"
-          placeholder="请输入面试的目标岗位ID"
+          placeholder="请输入岗位ID"
           clearable
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
       <el-form-item label="目标级别" prop="targetLevel">
-        <el-input
-          v-model="queryParams.targetLevel"
-          placeholder="请输入目标级别"
-          clearable
-          @keyup.enter.native="handleQuery"
-        />
+        <el-select v-model="queryParams.targetLevel" placeholder="请选择目标级别" clearable>
+          <el-option label="实习生" :value="1" />
+          <el-option label="初级" :value="2" />
+          <el-option label="中级" :value="3" />
+          <el-option label="高级" :value="4" />
+        </el-select>
       </el-form-item>
-      <el-form-item label="最终综合得分" prop="totalScore">
+      <el-form-item label="综合得分" prop="totalScore">
         <el-input
           v-model="queryParams.totalScore"
-          placeholder="请输入最终综合得分"
+          placeholder="请输入综合得分"
           clearable
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
-      <el-form-item label="面试开始时间" prop="startTime">
+      <el-form-item label="开始时间" prop="startTime">
         <el-date-picker clearable
           v-model="queryParams.startTime"
           type="date"
           value-format="yyyy-MM-dd"
-          placeholder="请选择面试开始时间">
+          placeholder="请选择开始时间">
         </el-date-picker>
       </el-form-item>
-      <el-form-item label="面试结束时间" prop="endTime">
+      <el-form-item label="结束时间" prop="endTime">
         <el-date-picker clearable
           v-model="queryParams.endTime"
           type="date"
@@ -103,25 +103,50 @@
 
     <el-table v-loading="loading" :data="sessionList" @selection-change="handleSelectionChange">
       <el-table-column type="selection" width="55" align="center" />
-      <el-table-column label="场次主键ID" align="center" prop="id" />
-      <el-table-column label="面试学生ID" align="center" prop="userId" />
-      <el-table-column label="面试的目标岗位ID" align="center" prop="positionId" />
-      <el-table-column label="目标级别" align="center" prop="targetLevel" />
-      <el-table-column label="状态" align="center" prop="status" />
-      <el-table-column label="最终综合得分" align="center" prop="totalScore" />
-      <el-table-column label="面试开始时间" align="center" prop="startTime" width="180">
+      <el-table-column label="会话ID" align="center" prop="id" width="80" />
+      <el-table-column label="候选人ID" align="center" prop="userId" width="90" />
+      <el-table-column label="岗位" align="center" prop="positionName" min-width="140">
+        <template slot-scope="scope">
+          <span>{{ scope.row.positionName || ('岗位#' + scope.row.positionId) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="目标级别" align="center" prop="targetLevel" width="90">
+        <template slot-scope="scope">
+          <el-tag size="mini" :type="levelTagType(scope.row.targetLevel)">{{ levelName(scope.row.targetLevel) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" align="center" prop="status" width="90">
+        <template slot-scope="scope">
+          <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusText(scope.row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="综合得分" align="center" prop="totalScore" width="90">
+        <template slot-scope="scope">
+          <span v-if="scope.row.totalScore != null" :class="scoreClass(scope.row.totalScore)">
+            {{ Number(scope.row.totalScore).toFixed(1) }}
+          </span>
+          <span v-else>—</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="开始时间" align="center" prop="startTime" width="110">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.startTime, '{y}-{m}-{d}') }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="面试结束时间" align="center" prop="endTime" width="180">
+      <el-table-column label="结束时间" align="center" prop="endTime" width="110">
         <template slot-scope="scope">
-          <span>{{ parseTime(scope.row.endTime, '{y}-{m}-{d}') }}</span>
+          <span>{{ scope.row.endTime ? parseTime(scope.row.endTime, '{y}-{m}-{d}') : '—' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" />
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" width="200">
         <template slot-scope="scope">
+          <el-button
+            size="mini"
+            type="text"
+            icon="el-icon-chat-dot-round"
+            @click="handleViewDialogues(scope.row)"
+            v-hasPermi="['aip:session:query', 'aip:dialogue:query']"
+          >对话</el-button>
           <el-button
             size="mini"
             type="text"
@@ -188,11 +213,43 @@
         <el-button @click="cancel">取 消</el-button>
       </div>
     </el-dialog>
+
+    <!-- 该会话的对话记录(合并原独立"对话记录"栏目,按会话上下文查看) -->
+    <el-dialog
+      :title="'对话记录 · 会话 ' + (currentRow ? currentRow.id : '')"
+      :visible.sync="dialoguesOpen"
+      width="680px"
+      append-to-body
+      top="6vh"
+    >
+      <div class="dialogue-view" v-loading="dialoguesLoading">
+        <div v-if="!dialoguesLoading && dialogueMsgs.length === 0" class="dialogue-empty">
+          暂无对话记录
+        </div>
+        <div
+          v-for="(m, i) in dialogueMsgs"
+          :key="i"
+          :class="['dv-row', m.role === 'user' ? 'dv-user' : 'dv-ai']"
+        >
+          <div class="dv-bubble">
+            <div class="dv-meta">
+              {{ m.role === 'user' ? '候选人' : 'AI 面试官' }}
+              <span v-if="m.score != null" class="dv-score">本轮 {{ m.score }} 分</span>
+            </div>
+            <div class="dv-text">{{ m.content }}</div>
+          </div>
+        </div>
+      </div>
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="dialoguesOpen = false">关 闭</el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script>
 import { listSession, getSession, delSession, addSession, updateSession } from "@/api/aip/session"
+import { listDialogue } from "@/api/aip/dialogue"
 
 export default {
   name: "Session",
@@ -216,6 +273,11 @@ export default {
       title: "",
       // 是否显示弹出层
       open: false,
+      // 对话记录弹窗
+      dialoguesOpen: false,
+      dialoguesLoading: false,
+      dialogueMsgs: [],
+      currentRow: null,
       // 查询参数
       queryParams: {
         pageNum: 1,
@@ -339,7 +401,118 @@ export default {
       this.download('aip/session/export', {
         ...this.queryParams
       }, `session_${new Date().getTime()}.xlsx`)
+    },
+    /** 查看该会话的对话记录(合并原独立"对话记录"栏目) */
+    handleViewDialogues(row) {
+      this.currentRow = row
+      this.dialogueMsgs = []
+      this.dialoguesOpen = true
+      this.dialoguesLoading = true
+      listDialogue({ pageNum: 1, pageSize: 200, sessionId: row.id })
+        .then(response => {
+          const msgs = []
+          ;(response.rows || []).forEach(d => {
+            if (d.userContent) msgs.push({ role: 'user', content: d.userContent })
+            if (d.aiContent) msgs.push({ role: 'ai', content: d.aiContent, score: d.turnScore })
+          })
+          this.dialogueMsgs = msgs
+          this.dialoguesLoading = false
+        })
+        .catch(() => {
+          this.dialoguesLoading = false
+        })
+    },
+    /** 级别/状态/得分 展示辅助 */
+    levelName(level) {
+      const map = { 1: '实习生', 2: '初级', 3: '中级', 4: '高级' }
+      return map[level] || '未知'
+    },
+    levelTagType(level) {
+      const map = { 1: 'info', 2: '', 3: 'warning', 4: 'danger' }
+      return map[level] || 'info'
+    },
+    statusText(status) {
+      const map = { 0: '进行中', 1: '已结束', 2: '异常' }
+      return map[status] !== undefined ? map[status] : '未知'
+    },
+    statusType(status) {
+      const map = { 0: 'success', 1: 'info', 2: 'danger' }
+      return map[status] || 'info'
+    },
+    scoreClass(score) {
+      const s = Number(score || 0)
+      if (s >= 80) return 'score-good'
+      if (s >= 60) return 'score-mid'
+      return 'score-low'
     }
   }
 }
 </script>
+
+<style scoped>
+/* 对话记录弹窗:聊天气泡式展示 */
+.dialogue-view {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 4px 8px;
+  background: #f7f8fa;
+  border-radius: 8px;
+}
+
+.dialogue-empty {
+  text-align: center;
+  color: #909399;
+  padding: 40px 0;
+  font-size: 13px;
+}
+
+.dv-row {
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.dv-user {
+  justify-content: flex-end;
+}
+
+.dv-ai {
+  justify-content: flex-start;
+}
+
+.dv-bubble {
+  max-width: 78%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #ebeef5;
+}
+
+.dv-user .dv-bubble {
+  background: #e8f7e0;
+  border-color: #d5efc8;
+}
+
+.dv-meta {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 4px;
+}
+
+.dv-score {
+  color: #e6a23c;
+  margin-left: 6px;
+}
+
+.dv-text {
+  font-size: 13px;
+  color: #303133;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 列表得分着色 */
+.score-good { color: #67c23a; font-weight: bold; }
+.score-mid { color: #e6a23c; font-weight: bold; }
+.score-low { color: #f56c6c; font-weight: bold; }
+</style>

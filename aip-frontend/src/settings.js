@@ -20,9 +20,9 @@ module.exports = {
   navType: 1,
 
   /**
-   * 是否显示 tagsView
+   * 是否显示 tagsView(已彻底移除页签栏,固定关闭)
    */
-  tagsView: true,
+  tagsView: false,
 
   /**
    * 持久化标签页

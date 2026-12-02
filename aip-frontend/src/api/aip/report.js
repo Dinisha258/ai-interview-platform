@@ -17,6 +17,15 @@ export function getReport(id) {
   })
 }
 
+// 报告页"面试人"下拉选项:有报告的候选人去重列表(positionId可选)
+export function listReportCandidates(positionId) {
+  return request({
+    url: '/aip/manage/report/candidates',
+    method: 'get',
+    params: positionId != null ? { positionId } : {}
+  })
+}
+
 // 重新生成某场面试的报告(覆盖旧报告;LLM耗时长,超时放宽)
 export function regenerateReport(sessionId) {
   return request({

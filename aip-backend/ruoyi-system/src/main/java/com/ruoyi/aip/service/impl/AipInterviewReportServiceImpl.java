@@ -1,6 +1,7 @@
 package com.ruoyi.aip.service.impl;
 
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,18 @@ public class AipInterviewReportServiceImpl implements IAipInterviewReportService
     public List<AipInterviewReport> selectAipInterviewReportList(AipInterviewReport aipInterviewReport)
     {
         return aipInterviewReportMapper.selectAipInterviewReportList(aipInterviewReport);
+    }
+
+    /**
+     * 有报告的候选人去重列表(报告页"面试人"下拉选项)
+     *
+     * @param positionId 岗位ID(可选,为空查全部)
+     * @return userId/nickName/userName 集合
+     */
+    @Override
+    public List<Map<String, Object>> selectReportUsers(Long positionId)
+    {
+        return aipInterviewReportMapper.selectReportUsers(positionId);
     }
 
     /**

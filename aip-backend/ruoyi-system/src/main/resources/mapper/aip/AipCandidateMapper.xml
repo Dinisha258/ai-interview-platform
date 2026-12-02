@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aip.mapper.AipCandidateMapper">
+
+    <!-- 候选人列表:只查拥有 candidate 角色的用户,复用若依 SysUser 的 resultMap -->
+    <select id="selectCandidateList" parameterType="com.ruoyi.common.core.domain.entity.SysUser"
+            resultMap="com.ruoyi.system.mapper.SysUserMapper.SysUserResult">
+        select u.user_id, u.dept_id, u.user_name, u.nick_name, u.email, u.phonenumber, u.sex,
+               u.avatar, u.password, u.status, u.del_flag, u.login_ip, u.login_date,
+               u.create_by, u.create_time, u.update_by, u.update_time, u.remark
+        from sys_user u
+        inner join sys_user_role ur on u.user_id = ur.user_id
+        inner join sys_role r on ur.role_id = r.role_id and r.role_key = 'candidate'
+        where u.del_flag = '0'
+        <if test="userName != null and userName != ''">
+            and u.user_name like concat('%', #{userName}, '%')
+        </if>
+        <if test="phonenumber != null and phonenumber != ''">
+            and u.phonenumber like concat('%', #{phonenumber}, '%')
+        </if>
+        order by u.create_time desc
+    </select>
+
+    <select id="selectRoleIdByRoleKey" parameterType="String" resultType="Long">
+        select role_id from sys_role where role_key = #{roleKey} and status = '0' and del_flag = '0' limit 1
+    </select>
+
+    <select id="selectRoleKeysByUserId" parameterType="Long" resultType="String">
+        select r.role_key
+        from sys_role r
+        inner join sys_user_role ur on r.role_id = ur.role_id
+        where ur.user_id = #{userId} and r.del_flag = '0'
+    </select>
+</mapper>

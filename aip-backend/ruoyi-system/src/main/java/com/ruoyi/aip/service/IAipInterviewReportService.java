@@ -1,6 +1,7 @@
 package com.ruoyi.aip.service;
 
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.aip.domain.AipInterviewReport;
 
 /**
@@ -26,6 +27,14 @@ public interface IAipInterviewReportService
      * @return 综合评估报告集合
      */
     public List<AipInterviewReport> selectAipInterviewReportList(AipInterviewReport aipInterviewReport);
+
+    /**
+     * 有报告的候选人去重列表(报告页"面试人"下拉选项)
+     *
+     * @param positionId 岗位ID(可选,为空查全部)
+     * @return userId/nickName/userName 集合
+     */
+    public List<Map<String, Object>> selectReportUsers(Long positionId);
 
     /**
      * 根据面试场次ID查询报告(面试结束后前端拉取展示用)

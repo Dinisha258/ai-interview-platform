@@ -1,0 +1,121 @@
+# AI面试平台 一键部署
+# 使用: https://docs.docker.com/get-started/ 安装Docker Desktop 后,在本目录执行
+#   docker compose up -d --build
+# 首次启动会由 mysql-init 服务按正确顺序导入全部SQL(幂等,可重复执行)
+# 说明: 本套配置在无Docker的开发机上生成,未本地实测;键值来自 aip-agent/.env
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: aip-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${AIP_DB_PWD:-123456}
+      MYSQL_DATABASE: aip
+      TZ: Asia/Shanghai
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./aip-backend/sql:/sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${AIP_DB_PWD:-123456}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # 一次性数据初始化:严格按依赖顺序导入(若依系统表 → quartz → 业务表 → 菜单)
+  mysql-init:
+    image: mysql:8.0
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_ROOT_PASSWORD: ${AIP_DB_PWD:-123456}
+      MYSQL_DATABASE: aip
+    volumes:
+      - ./aip-backend/sql:/sql:ro
+    restart: "no"
+    entrypoint: >
+      sh -c "for f in ry_20260320.sql quartz.sql aip_tables.sql aip_interview_report.sql aip_menu.sql;
+      do echo == importing $$f ==;
+      mysql -hmysql -uroot -p$$MYSQL_ROOT_PASSWORD $$MYSQL_DATABASE < /sql/$$f || true; done;
+      echo INIT_DONE"
+
+  redis:
+    image: redis:7-alpine
+    container_name: aip-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+
+  minio:
+    image: minio/minio:latest
+    container_name: aip-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+    #9000对宿主暴露,方便本机调试直接访问
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  # 首次创建存储桶并设为可读(Agent靠URL下载录音/文档)
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    restart: "no"
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 minioadmin minioadmin &&
+      mc mb -p local/aip-files &&
+      mc anonymous set download local/aip-files &&
+      echo MINIO_DONE"
+
+  backend:
+    build:
+      context: ./aip-backend
+    container_name: aip-backend
+    depends_on:
+      mysql-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    environment:
+      AIP_DB_PWD: ${AIP_DB_PWD:-123456}
+      # 覆盖包内 application.yml 的本地地址(属性路径是 spring.datasource.druid.master.url)
+      SPRING_DATASOURCE_DRUID_MASTER_URL: jdbc:mysql://mysql:3306/aip?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      SPRING_DATASOURCE_DYNAMIC_DRUID_MASTER_USERNAME: root
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      MINIO_ENDPOINT: http://minio:9000
+      AIP_AGENT_URL: http://agent:8000/api/agent/chat
+    ports:
+      - "9080:9080"
+
+  agent:
+    build:
+      context: ./aip-agent
+    container_name: aip-agent
+    env_file: ./aip-agent/.env
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PWD: ${AIP_DB_PWD:-123456}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./aip-frontend
+    container_name: aip-frontend
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  mysql-data:
+  redis-data:
+  minio-data:
