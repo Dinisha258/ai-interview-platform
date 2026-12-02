@@ -190,14 +190,21 @@ ai-interview-platform/
 
 ## 界面预览
 
-> 📸 截图待补充：本地运行后截取以下界面，存入 `docs/` 目录并把下方占位替换为图片链接。
+**在线面试**（流式对话 · 结束横幅 · 侧栏得分徽标）
 
-```text
-面试对话（流式逐字效果）      →  docs/screenshot-chat.png
-评估报告（雷达图 + 评分）     →  docs/screenshot-report.png
-知识库管理（文档向量化状态）  →  docs/screenshot-doc.png
-企业端会话记录               →  docs/screenshot-session.png
-```
+![在线面试](docs/screenshot-chat.png)
+
+**评估报告**（六维雷达图 · 亮点/薄弱点/学习建议）
+
+![评估报告](docs/screenshot-report.png)
+
+**面试配置 → 知识库文档**（文档向量化状态）
+
+![知识库](docs/screenshot-doc.png)
+
+**面试会话**（岗位/级别标签 · 得分着色 · 对话记录弹窗）
+
+![会话记录](docs/screenshot-session.png)
 
 ---
 
