@@ -46,6 +46,15 @@ public class AipInterviewSessionController extends BaseController
     }
 
     /**
+     * 搜索栏"面试人"下拉选项:有面试会话的候选人(可按岗位过滤)
+     */
+    @GetMapping("/candidates")
+    public AjaxResult candidates(Long positionId)
+    {
+        return success(aipInterviewSessionService.selectSessionUsers(positionId));
+    }
+
+    /**
      * 导出面试会话流水列表
      */
     @Log(title = "面试会话流水", businessType = BusinessType.EXPORT)
