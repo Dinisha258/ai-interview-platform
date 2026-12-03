@@ -31,6 +31,14 @@ public interface IAipInterviewSessionService
     public List<AipInterviewSession> selectAipInterviewSessionList(AipInterviewSession aipInterviewSession);
 
     /**
+     * 查询有面试会话的候选人(搜索栏"面试人"下拉,可按岗位过滤)
+     *
+     * @param positionId 岗位ID(可空=全部)
+     * @return 候选人列表 [userId, nickName, userName]
+     */
+    public List<java.util.Map<String, Object>> selectSessionUsers(Long positionId);
+
+    /**
      * 新增面试会话流水
      *
      * @param aipInterviewSession 面试会话流水

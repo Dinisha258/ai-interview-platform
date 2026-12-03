@@ -1,21 +1,33 @@
 <template>
   <div class="app-container">
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
-      <el-form-item label="候选人ID" prop="userId">
-        <el-input
-          v-model="queryParams.userId"
-          placeholder="请输入候选人ID"
-          clearable
-          @keyup.enter.native="handleQuery"
-        />
-      </el-form-item>
-      <el-form-item label="岗位ID" prop="positionId">
-        <el-input
+      <el-form-item label="岗位" prop="positionId">
+        <el-select
           v-model="queryParams.positionId"
-          placeholder="请输入岗位ID"
+          placeholder="全部岗位"
           clearable
-          @keyup.enter.native="handleQuery"
-        />
+          style="width: 200px"
+          @change="handlePositionChange"
+        >
+          <el-option v-for="p in positionOptions" :key="p.id" :label="p.name" :value="p.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="面试人" prop="userId">
+        <el-select
+          v-model="queryParams.userId"
+          placeholder="全部面试人(可输入搜索)"
+          clearable
+          filterable
+          style="width: 180px"
+          @change="handleQuery"
+        >
+          <el-option
+            v-for="u in userOptions"
+            :key="u.userId"
+            :label="u.nickName || u.userName || ('ID:' + u.userId)"
+            :value="u.userId"
+          />
+        </el-select>
       </el-form-item>
       <el-form-item label="目标级别" prop="targetLevel">
         <el-select v-model="queryParams.targetLevel" placeholder="请选择目标级别" clearable>
@@ -248,7 +260,8 @@
 </template>
 
 <script>
-import { listSession, getSession, delSession, addSession, updateSession } from "@/api/aip/session"
+import { listSession, getSession, delSession, addSession, updateSession, listSessionCandidates } from "@/api/aip/session"
+import { listPosition } from "@/api/aip/position"
 import { listDialogue } from "@/api/aip/dialogue"
 
 export default {
@@ -269,6 +282,10 @@ export default {
       total: 0,
       // 面试会话流水表格数据
       sessionList: [],
+      // 岗位下拉选项
+      positionOptions: [],
+      // 面试人下拉选项(有会话的人,支持输入搜索)
+      userOptions: [],
       // 弹出层标题
       title: "",
       // 是否显示弹出层
@@ -298,9 +315,32 @@ export default {
     }
   },
   created() {
+    this.loadPositions()
+    this.loadUsers()
     this.getList()
   },
   methods: {
+    /** 加载岗位下拉选项 */
+    loadPositions() {
+      listPosition({ pageNum: 1, pageSize: 999 }).then(res => {
+        this.positionOptions = res.rows || []
+      }).catch(() => {})
+    },
+    /** 加载面试人下拉选项(positionId为空=全部有会话的人;支持filterable输入搜索) */
+    loadUsers() {
+      listSessionCandidates(this.queryParams.positionId || undefined).then(res => {
+        this.userOptions = res.data || []
+      }).catch(() => {
+        this.userOptions = []
+      })
+    },
+    /** 切换岗位:清空已选面试人并重载选项,然后重新查询 */
+    handlePositionChange(val) {
+      this.queryParams.positionId = val || null
+      this.queryParams.userId = null
+      this.loadUsers()
+      this.handleQuery()
+    },
     /** 查询面试会话流水列表 */
     getList() {
       this.loading = true
@@ -339,9 +379,12 @@ export default {
       this.queryParams.pageNum = 1
       this.getList()
     },
-    /** 重置按钮操作 */
+    /** 重置按钮操作:清空两个下拉并恢复全量面试人选项 */
     resetQuery() {
       this.resetForm("queryForm")
+      this.queryParams.positionId = null
+      this.queryParams.userId = null
+      this.loadUsers()
       this.handleQuery()
     },
     // 多选框选中数据

@@ -41,6 +41,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by s.create_time desc
     </select>
 
+    <!-- 搜索栏"面试人"下拉:有面试会话的候选人(可按岗位过滤) -->
+    <select id="selectSessionUsers" parameterType="Long" resultType="java.util.HashMap">
+        select distinct s.user_id as userId, u.nick_name as nickName, u.user_name as userName
+        from aip_interview_session s
+        left join sys_user u on s.user_id = u.user_id
+        where 1 = 1
+        <if test="positionId != null"> and s.position_id = #{positionId}</if>
+        order by coalesce(u.nick_name, u.user_name)
+    </select>
+
     <select id="selectAipInterviewSessionById" parameterType="Long" resultMap="AipInterviewSessionResult">
         <include refid="selectAipInterviewSessionVo"/>
         where s.id = #{id}

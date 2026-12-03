@@ -2,6 +2,7 @@ package com.ruoyi.aip.mapper;
 
 import java.util.List;
 import com.ruoyi.aip.domain.AipInterviewSession;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 面试会话流水Mapper接口
@@ -26,6 +27,14 @@ public interface AipInterviewSessionMapper
      * @return 面试会话流水集合
      */
     public List<AipInterviewSession> selectAipInterviewSessionList(AipInterviewSession aipInterviewSession);
+
+    /**
+     * 查询有面试会话的候选人(搜索栏"面试人"下拉;可按岗位过滤)
+     *
+     * @param positionId 岗位ID(可空=全部)
+     * @return 候选人列表 [userId, nickName, userName]
+     */
+    public List<java.util.Map<String, Object>> selectSessionUsers(@Param("positionId") Long positionId);
 
     /**
      * 新增面试会话流水

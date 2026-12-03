@@ -9,6 +9,15 @@ export function listSession(query) {
   })
 }
 
+// 查询有面试会话的候选人(搜索栏"面试人"下拉,可按岗位过滤)
+export function listSessionCandidates(positionId) {
+  return request({
+    url: '/aip/manage/session/candidates',
+    method: 'get',
+    params: { positionId }
+  })
+}
+
 // 查询面试会话流水详细
 export function getSession(id) {
   return request({

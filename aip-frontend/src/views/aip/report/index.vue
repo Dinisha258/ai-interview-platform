@@ -16,8 +16,9 @@
       <el-form-item label="面试人" prop="userId">
         <el-select
           v-model="queryParams.userId"
-          placeholder="全部面试人"
+          placeholder="全部面试人(可输入搜索)"
           clearable
+          filterable
           style="width: 180px"
           @change="handleQuery"
         >
