@@ -19,7 +19,6 @@
           clearable
           filterable
           style="width: 180px"
-          @change="handleQuery"
         >
           <el-option
             v-for="u in userOptions"
@@ -286,6 +285,8 @@ export default {
       positionOptions: [],
       // 面试人下拉选项(有会话的人,支持输入搜索)
       userOptions: [],
+      // 筛选防抖定时器
+      filterTimer: null,
       // 弹出层标题
       title: "",
       // 是否显示弹出层
@@ -314,10 +315,30 @@ export default {
       }
     }
   },
+  computed: {
+    /** 搜索条件指纹(不含分页参数):任一筛选变化即触发自动刷新 */
+    filterKey() {
+      const q = this.queryParams
+      return [q.positionId, q.userId, q.targetLevel, q.totalScore, q.startTime, q.endTime].join('|')
+    }
+  },
+  watch: {
+    /** 筛选条件变化 → 防抖自动查询(无需点搜索按钮;分页翻页不受影响) */
+    filterKey() {
+      clearTimeout(this.filterTimer)
+      this.filterTimer = setTimeout(() => {
+        this.queryParams.pageNum = 1
+        this.getList()
+      }, 400)
+    }
+  },
   created() {
     this.loadPositions()
     this.loadUsers()
     this.getList()
+  },
+  beforeDestroy() {
+    clearTimeout(this.filterTimer)
   },
   methods: {
     /** 加载岗位下拉选项 */
@@ -334,12 +355,11 @@ export default {
         this.userOptions = []
       })
     },
-    /** 切换岗位:清空已选面试人并重载选项,然后重新查询 */
+    /** 切换岗位:清空已选面试人并重载选项(列表由 watch 防抖自动刷新) */
     handlePositionChange(val) {
       this.queryParams.positionId = val || null
       this.queryParams.userId = null
       this.loadUsers()
-      this.handleQuery()
     },
     /** 查询面试会话流水列表 */
     getList() {
