@@ -69,8 +69,8 @@
         <template slot-scope="scope">
           <el-switch
             v-model="scope.row.status"
-            :active-value="1"
-            :inactive-value="0"
+            :active-value="0"
+            :inactive-value="1"
             @change="handleStatusChange(scope.row)"
           ></el-switch>
         </template>
@@ -171,9 +171,9 @@ export default {
     this.getList()
   },
   methods: {
-    /** 状态修改确认 */
+    /** 状态修改确认(触发时 row.status 已是新值:0=启用 1=停用,确认文案必须按新值判断) */
     handleStatusChange(row) {
-      let text = row.status === 1 ? "启用" : "停用";
+      let text = row.status === 0 ? "启用" : "停用";
       this.$modal.confirm('确认要"' + text + '""' + row.name + '"岗位吗？').then(function() {
         return updatePosition(row);
       }).then(() => {
