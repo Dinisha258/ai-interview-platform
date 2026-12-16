@@ -159,35 +159,55 @@ async def stream_interview_reply(req: AgentChatReq):
     失败 yield {"error": 消息}。绝不抛异常,由调用方转成事件转发给Java端。
     """
     messages = _build_chat_messages(req)
-    raw = ""
-    text = ""
-    emitted = 0
-    try:
-        response = await client.chat.completions.create(
-            model="deepseek-chat",
-            messages=messages,
-            response_format={"type": "json_object"},
-            temperature=0.7,
-            stream=True,
-        )
-        async for chunk in response:
-            if not chunk.choices:
-                continue
-            delta = chunk.choices[0].delta.content or ""
-            if not delta:
-                continue
-            raw += delta
-            text, _ = _extract_ai_reply(raw)
-            if len(text) > emitted:
-                yield {"delta": text[emitted:]}
-                emitted = len(text)
-
-        # 流结束:解析完整JSON拿元数据
+    for attempt in range(2):
+        raw = ""
+        text = ""
+        emitted = 0
         try:
-            result_dict = json.loads(raw)
-            ai_reply = result_dict.get("aiReply")
-            if not isinstance(ai_reply, str) or not ai_reply:
-                ai_reply = text or "抱歉，我的网络信号不太好，请您继续。"
+            response = await client.chat.completions.create(
+                model="deepseek-chat",
+                messages=messages,
+                response_format={"type": "json_object"},
+                temperature=0.7,
+                stream=True,
+            )
+            async for chunk in response:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content or ""
+                if not delta:
+                    continue
+                raw += delta
+                text, _ = _extract_ai_reply(raw)
+                if len(text) > emitted:
+                    yield {"delta": text[emitted:]}
+                    emitted = len(text)
+
+            # 流结束:解析完整JSON拿元数据
+            result_dict = None
+            ai_reply = None
+            try:
+                result_dict = json.loads(raw)
+                ai_reply = result_dict.get("aiReply")
+                if not isinstance(ai_reply, str) or not ai_reply:
+                    ai_reply = None
+            except (json.JSONDecodeError, TypeError, ValueError):
+                result_dict = None
+
+            if result_dict is None or ai_reply is None:
+                # 还没吐过任何字 → 重试一次(用户看到的是完整回复,无重复)
+                if emitted == 0 and attempt == 0:
+                    await asyncio.sleep(1)
+                    continue
+                yield {
+                    "done": {
+                        "aiReply": text or "抱歉，我的网络信号不太好，请您继续。",
+                        "isFinished": False,
+                        "turnScore": 0.0,
+                    }
+                }
+                return
+
             yield {
                 "done": {
                     "aiReply": ai_reply,
@@ -195,18 +215,14 @@ async def stream_interview_reply(req: AgentChatReq):
                     "turnScore": _to_float(result_dict.get("turnScore")),
                 }
             }
-        except (json.JSONDecodeError, TypeError, ValueError):
-            # 整体JSON坏了:已流出的正文仍可用
-            yield {
-                "done": {
-                    "aiReply": text or "抱歉，我的网络信号不太好，请您继续。",
-                    "isFinished": False,
-                    "turnScore": 0.0,
-                }
-            }
-    except Exception as e:
-        print(f"[LLM Stream Error]: {e}")
-        yield {"error": "AI大脑思考异常，请稍后再试"}
+            return
+        except Exception as e:
+            print(f"[LLM Stream Error]: {e}", flush=True)
+            if emitted == 0 and attempt == 0:
+                await asyncio.sleep(1)
+                continue
+            yield {"error": "AI大脑思考异常，请稍后再试"}
+            return
 
 
 async def generate_interview_report(req: AgentReportReq) -> AgentReportResp:
