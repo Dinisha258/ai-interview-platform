@@ -208,6 +208,19 @@ ai-interview-platform/
 
 ---
 
+## 项目分工与演进
+
+本项目由三人协作起步，2026 年 4 月起由本人主导后续迭代。
+
+| 阶段 | 时间 | 主要工作 |
+|---|---|---|
+| 项目起步 | 2026.03 - 2026.04 | 团队协作：基于 [RuoYi-Vue](https://gitee.com/y_project/RuoYi-Vue) 完成框架接入与首版业务骨架（domain / service / mapper / controller、前端页面骨架、Agent 服务初版） |
+| 主导迭代 | 2026.04 - 至今 | 由本人负责后端与 AI 链路：三层 NDJSON 流式对话、RAG 知识库与向量缓存、ASR/TTS 语音链路、会话归属校验、报告异步生成、Docker 部署与文档 |
+
+> 说明：仓库提交历史中，2026.04.08 之前的提交来自团队协作阶段；此后至 2026.12.14 的功能迭代、性能优化与部署改造均由本人完成。
+
+---
+
 ## 致谢
 
 - 后端基于 [RuoYi-Vue](https://gitee.com/y_project/RuoYi-Vue) 开源框架二次开发
